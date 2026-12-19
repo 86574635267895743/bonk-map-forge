@@ -300,9 +300,11 @@ function drawJoint(j){
   ctx.fillStyle=color;ctx.beginPath();ctx.arc(p[0],p[1],1.8,0,Math.PI*2);ctx.fill();
  };
  if(j.type==="rv"){
-  const anchor=worldLocal(a,j.anchorA||[0,0]),p=screenPoint(anchor);
-  ctx.strokeStyle="#ffca70";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(pa[0],pa[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();
-  anchorDot(p,"#ffca70");
+  const anchorA=screenPoint(worldLocal(a,j.anchorA||[0,0])),b=j.bodyB!=null&&j.bodyB>=0?map.physics.bodies[j.bodyB]:null;
+  const anchorB=b?screenPoint(worldLocal(b,j.anchorB||[0,0])):anchorA;
+  ctx.strokeStyle="rgba(15,20,30,.9)";ctx.lineWidth=10;ctx.beginPath();ctx.moveTo(anchorA[0],anchorA[1]);ctx.lineTo(anchorB[0],anchorB[1]);ctx.stroke();
+  ctx.strokeStyle="#ffca70";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(anchorA[0],anchorA[1]);ctx.lineTo(anchorB[0],anchorB[1]);ctx.stroke();
+  anchorDot(anchorA,"#ffca70");if(b)anchorDot(anchorB,"#ffca70");
  }else if(j.type==="d"){
   const wa=worldLocal(a,j.anchorA||[0,0]);let wb;
   if(j.bodyB==null||j.bodyB===-1)wb=j.anchorB||[a.position[0],a.position[1]+85];
@@ -312,7 +314,7 @@ function drawJoint(j){
   ctx.strokeStyle="#f3df85";ctx.lineWidth=4;ctx.setLineDash([9,5]);ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();ctx.setLineDash([]);
   anchorDot(p1,"#f3df85");anchorDot(p2,"#f3df85");
  }else if(j.type==="lpj"){
-  const start=[j.pathStartX||a.position[0],j.pathStartY||a.position[1]],angle=j.pathAngle||0,len=Math.max(20,j.pathLength||85);
+  const start=[j.pathStartX==null?a.position[0]:j.pathStartX,j.pathStartY==null?a.position[1]:j.pathStartY],angle=j.pathAngle||0,len=Math.max(20,j.pathLength||85);
   const dx=Math.cos(angle)*len,dy=Math.sin(angle)*len;
   const p1=screenPoint([start[0]-dx,start[1]-dy]),p2=screenPoint([start[0]+dx,start[1]+dy]),center=screenPoint(start);
   ctx.strokeStyle="rgba(10,18,30,.8)";ctx.lineWidth=12;ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();
@@ -322,7 +324,7 @@ function drawJoint(j){
   ctx.strokeStyle="#62d9e9";ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(pa[0],pa[1]);ctx.lineTo(center[0],center[1]);ctx.stroke();
  }else if(j.type==="lsj"){
   const b=j.bodyB!=null&&j.bodyB>=0?map.physics.bodies[j.bodyB]:null;
-  const end=b?bodyScreen(b):screenPoint([j.springStartX==null?a.position[0]:j.springStartX,j.springStartY==null?a.position[1]+85:j.springStartY]);
+  const end=b?screenPoint(worldLocal(b,j.anchorB||[0,0])):screenPoint([j.springStartX==null?a.position[0]:j.springStartX,j.springStartY==null?a.position[1]+85:j.springStartY]);
   const start=pa,dx=end[0]-start[0],dy=end[1]-start[1],length=Math.max(1,Math.hypot(dx,dy));
   const nx=-dy/length,ny=dx/length,steps=18,amp=8;
   ctx.strokeStyle="rgba(10,18,30,.9)";ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(start[0],start[1]);
@@ -336,17 +338,11 @@ function drawJoint(j){
  ctx.restore();
 }
 function drawSpawn(s,i){
- const p=screenPoint([s.x,s.y]);ctx.save();ctx.translate(p[0],p[1]);
- // Bonk-style spawn glyph: compact diagonal red/cyan bars, not a physics shape.
- ctx.rotate(-Math.PI/4);
- ctx.lineCap="round";ctx.lineWidth=3.6;
- const bars=[-5,0,5];
- bars.forEach((x,k)=>{
-  ctx.strokeStyle=k===1?"#36d9d0":"#ff4969";
-  ctx.beginPath();ctx.moveTo(x,-4);ctx.lineTo(x,4);ctx.stroke();
- });
- if(i===selectedSpawn){ctx.strokeStyle="#ffffff";ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(0,0,10,0,Math.PI*2);ctx.stroke()}
- ctx.restore();
+ const p=screenPoint([s.x,s.y]),team=s.red?"#f34d62":s.blue?"#45b8ff":s.green?"#58d58b":s.yellow?"#f1c84b":"#d7e1ef";
+ ctx.save();ctx.translate(p[0],p[1]);ctx.fillStyle="#101827";ctx.strokeStyle=team;ctx.lineWidth=2.4;ctx.shadowColor=team;ctx.shadowBlur=7;
+ ctx.beginPath();ctx.arc(0,0,8.5,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+ ctx.fillStyle=team;ctx.beginPath();ctx.arc(0,-2.7,2.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.roundRect(-4.4,1,8.8,5.2,2.4);ctx.fill();
+ if(i===selectedSpawn){ctx.strokeStyle="#fff";ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(0,0,13,0,Math.PI*2);ctx.stroke()}ctx.restore();
 }
 function draw(){
  ctx.clearRect(0,0,W,H);drawBackground();
@@ -377,6 +373,7 @@ function draw(){
     ctx.setLineDash([]);
    }
    if(i===selected||i===pendingJoint){const z=bodySize(b);ctx.globalAlpha=1;ctx.strokeStyle=i===pendingJoint?"#ffe07a":"#fff";ctx.lineWidth=i===pendingJoint?3:1.8;ctx.setLineDash([5,3]);ctx.strokeRect(-z[0]/2-7,-z[1]/2-7,z[0]+14,z[1]+14);ctx.setLineDash([])}
+   if(f.death){ctx.globalAlpha=1;ctx.fillStyle="#ff526a";ctx.font="bold 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("DEATH",0,0)}
    ctx.restore();
   });
  });
@@ -437,7 +434,7 @@ function makeJoint(type,aIndex,bIndex){
  const strength=Math.max(0,Number($("jointStrength").value)||1000);
  if(type==="hinge"){
   const pivot=b?mid:[a.position[0],a.position[1]+75];
-  return {type:"rv",properties:{lowerAngle:0,upperAngle:0,motorMaxTorque:0,motorSpeed:0,enableLimit:false,enableMotor:false,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:localAnchor(a,pivot)};
+  return {type:"rv",properties:{lowerAngle:0,upperAngle:0,motorMaxTorque:0,motorSpeed:0,enableLimit:false,enableMotor:false,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:localAnchor(a,pivot),...(b?{anchorB:localAnchor(b,pivot)}:{})};
  }
  if(type==="distance"){
   const groundAnchor=b?null:[a.position[0],a.position[1]+85];
@@ -447,7 +444,7 @@ function makeJoint(type,aIndex,bIndex){
   return {type:"lpj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:-1,pathStartX:a.position[0],pathStartY:a.position[1],pathAngle:0,pathForce:strength,pathLower:-100,pathUpper:100,pathLength:100,pathMaxSpeed:50};
  }
  const springEnd=b?b.position:[a.position[0],a.position[1]+85];
- return {type:"lsj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,springStartX:springEnd[0],springStartY:springEnd[1],springForce:strength,springLength:Math.hypot(a.position[0]-springEnd[0],a.position[1]-springEnd[1])};
+ return {type:"lsj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:[0,0],...(b?{anchorB:[0,0]}:{}),springStartX:springEnd[0],springStartY:springEnd[1],springForce:strength,springLength:Math.hypot(a.position[0]-springEnd[0],a.position[1]-springEnd[1])};
 }
 function removeBody(i){
  const body=map.physics.bodies[i];if(!body)return;const removed=new Set(body.fixtureIndices);
@@ -480,9 +477,8 @@ function randomToolObject(x,y){
  selected=i;selectedSpawn=-1;
 }
 function addSpawnSet(){
- // Four evenly spaced starts for each team, centered on matching spawn decks.
- [90,140,190,240].forEach(x=>addSpawn(x,425,"red"));
- [490,540,590,640].forEach(x=>addSpawn(x,425,"blue"));
+ [[92,420],[92,350],[92,280],[92,210]].forEach(p=>addSpawn(p[0],p[1],"red"));
+ [[638,420],[638,350],[638,280],[638,210]].forEach(p=>addSpawn(p[0],p[1],"blue"));
 }
 function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
  const drift=asym/100,dx=(r()*2-1)*18*drift,dy=(r()*2-1)*12*drift;
@@ -546,8 +542,8 @@ function generate(style,seed){
  const themeValue=$("theme").value,patternValue=$("pattern").value;
  generatedPalette=themeValue==="random"?makeRandomPalette(r):(palettes[themeValue]||palettes.midnight);
  const pal=activePalette(),platform=pal[3],highlight=pal[4],support=pal[2];
- const patterns=["grid","dots","stripes","chevron"];
- bgTheme=themeValue==="random"?"midnight":themeValue;
+ const patterns=["grid","dots","stripes","chevron","none"];
+ bgTheme=themeValue==="random"?"random":themeValue;
  bgPattern=patternValue==="random"?patterns[Math.floor(r()*patterns.length)]:patternValue;
  map=blankMap();map.metadata.name=($("mapName").value||"Competitive Arena").slice(0,25);
  map.metadata.author="Map Forge";map.settings.gridSize=Number($("gridSize").value)||25;
@@ -557,12 +553,8 @@ function generate(style,seed){
  const mode=style==="random"?["classic","competitive","simple","bounce","complex"][Math.floor(r()*5)]:style;
  const layout=Math.floor(r()*4);
 
- // Wide team spawn decks sit outside the fight lane. Spawn markers are spawn
- // records, never collision shapes.
- box(145,455,190,16,platform,0,"Red spawn deck");
- box(585,455,190,16,platform,0,"Blue spawn deck");
- [82,127,172,217].forEach(x=>addSpawn(x,425,"red"));
- [513,558,603,648].forEach(x=>addSpawn(x,425,"blue"));
+ // Spawn points are native Bonk spawn records, not fake platforms.
+ addSpawnSet();
 
  // All four patterns deliberately leave the broad center open for PvP.
  if(mode==="simple"){
@@ -707,11 +699,13 @@ function bind(){
  $("newSeed").addEventListener("click",()=>{$("seed").value=Math.floor(Math.random()*900000000)+10000000;$("seedValue").textContent=$("seed").value});
  $("seed").addEventListener("input",()=>$("seedValue").textContent=$("seed").value);
  $("theme").addEventListener("change",()=>{bgTheme=$("theme").value;generatedPalette=bgTheme==="random"?makeRandomPalette(rngFor(Math.floor(Math.random()*900000000)+1)):null;draw()});
- $("pattern").addEventListener("change",()=>{bgPattern=$("pattern").value==="random"?"dots":$("pattern").value;draw()});
+ $("pattern").addEventListener("change",()=>{const v=$("pattern").value;bgPattern=v==="random"?["grid","dots","stripes","chevron","none"][Math.floor(Math.random()*5)]:v;draw()});
  $("gridSize").addEventListener("change",()=>draw());
  $("applyBackground").addEventListener("click",()=>{
-  bgTheme=$("theme").value;bgPattern=$("pattern").value;draw();
-  status("Editor display updated. Grid and background guides are not exported as map objects.","good")
+  const r=rngFor(Math.floor(Math.random()*1e9)),tv=$("theme").value,pv=$("pattern").value;
+  generatedPalette=tv==="random"?makeRandomPalette(r):null;bgTheme=tv==="random"?"random":tv;
+  bgPattern=pv==="random"?["grid","dots","stripes","chevron","none"][Math.floor(r()*5)]:pv;
+  draw();status("Display palette and pattern refreshed. Decoration remains no-physics.","good")
  });
  $("applySettings").addEventListener("click",()=>{snapshot();map.metadata.name=($("mapName").value||"Arena").slice(0,25);map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(5,Math.min(30,Number($("ppm").value)||12));render();status("Bonk map settings and grid applied.","good")});
  $("undo").addEventListener("click",()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
