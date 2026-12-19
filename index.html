@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Bonk Map Forge</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1421;--panel:#151f30;--panel2:#1c2940;--line:#2d3c56;--txt:#edf4ff;--muted:#96a7c1;--teal:#43dfcf;--purple:#9a83ff;--red:#ff6d83;--blue:#58aafa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px system-ui,Segoe UI,Arial,sans-serif}
+button,input,select,textarea{font:inherit}button{border:1px solid var(--line);border-radius:7px;padding:8px 10px;background:var(--panel2);color:var(--txt);cursor:pointer}button:hover{border-color:var(--teal)}button.primary{background:#087d75;border-color:#1cbcaf}button.active{background:#15514d;border-color:var(--teal)}button:disabled{opacity:.4;cursor:default}
+input,select,textarea{width:100%;min-width:0;border:1px solid var(--line);border-radius:6px;padding:8px;background:#0e1726;color:var(--txt)}input[type=range]{padding:0;accent-color:var(--teal)}input[type=color]{height:36px;padding:3px}input[type=checkbox]{width:auto;accent-color:var(--teal)}
+label{display:block;font-size:11px;color:var(--muted);margin:0 0 5px}.field{margin-bottom:10px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+header{height:auto;min-height:62px;padding:10px 16px;background:#121c2c;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-weight:900;letter-spacing:1.1px;font-size:19px}.brand span{color:var(--teal)}.head-actions{display:flex;gap:6px;flex-wrap:wrap}
+main{display:grid;grid-template-columns:235px minmax(320px,1fr) 250px;gap:10px;padding:10px;max-width:1700px;margin:auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}.left,.right,.center{display:flex;flex-direction:column;gap:10px}.section{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}.section:last-child{border:0;padding:0;margin:0}
+.heading{color:var(--teal);font-size:11px;font-weight:850;letter-spacing:.8px;text-transform:uppercase;margin-bottom:10px}
+.template-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.template-grid button{text-align:left;min-height:45px;font-size:12px}.template-grid small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.toolbar{display:flex;flex-wrap:wrap;gap:5px}.toolbar button{font-size:11px;padding:7px 9px}
+.canvas-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px}.canvas-shell{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#101827}
+canvas{display:block;width:100%;height:auto;touch-action:none}.stats{display:flex;flex-wrap:wrap;gap:12px;color:var(--muted);font-size:11px;padding-top:9px}.stats b{color:var(--teal)}
+.muted{font-size:11px;color:var(--muted);line-height:1.5}.status{padding:9px;background:#0d1828;border-radius:7px;color:var(--teal);font-size:12px;margin-top:8px}.status.error{color:var(--red)}.status.good{color:#7be5a7}
+textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;overflow-wrap:anywhere}
+.checkrow{display:flex;justify-content:space-between;align-items:center;padding:6px 0;color:var(--muted);font-size:12px}
+.value{float:right;color:var(--teal)}.joint-row{border-top:1px solid var(--line);padding:7px 0;display:flex;justify-content:space-between;align-items:center;font-size:11px;gap:6px}
+.inspector-empty{font-size:12px;color:var(--muted);line-height:1.6}
+@media(max-width:1080px){main{grid-template-columns:215px minmax(300px,1fr)}.right{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}}
+@media(max-width:680px){header{align-items:flex-start;flex-direction:column}main{display:flex;flex-direction:column;padding:7px}.right{display:flex}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">BONK <span>MAP FORGE</span></div>
+ <div class="head-actions">
+  <button id="undo">↶ Undo</button><button id="redo">↷ Redo</button>
+  <button id="newMap">New</button><button id="validate">Validate</button>
+  <button id="export" class="primary">Export Bonk Map</button>
+ </div>
+</header>
+<main>
+<aside class="left">
+ <section class="panel">
+  <div class="heading">Competitive generator</div>
+  <div class="template-grid">
+   <button data-preset="duel">Twin Duel<small>Symmetrical arena</small></button>
+   <button data-preset="steps">Staggered<small>Step platforms</small></button>
+   <button data-preset="spleef">Swap Spleef<small>Split floor lane</small></button>
+   <button data-preset="posts">Killing Posts<small>Post obstacles</small></button>
+   <button data-preset="bounce">Bounce Arena<small>Rebound play</small></button>
+   <button data-preset="grid">Onise Style<small>Vertical grid</small></button>
+   <button data-preset="snake">Snake<small>Winding route</small></button>
+   <button data-preset="random">Random Pro<small>Seeded variation</small></button>
+  </div>
+  <div class="field" style="margin-top:11px"><label>Map name</label><input id="mapName" value="Competitive Arena"></div>
+  <div class="field"><label>Seed <span id="seedValue" class="value">28471</span></label><div class="two"><input id="seed" type="number" value="28471"><button id="newSeed">Random seed</button></div></div>
+  <div class="field"><label>Complexity <span class="value" id="complexValue">55</span></label><input id="complexity" type="range" min="10" max="100" value="55"></div>
+  <div class="field"><label>Symmetry <span class="value" id="symValue">100%</span></label><input id="symmetry" type="range" min="0" max="100" value="100"></div>
+  <div class="field"><label>Bouncers <span class="value" id="bounceValue">30%</span></label><input id="bounceRate" type="range" min="0" max="100" value="30"></div>
+  <div class="field"><label>Hazards <span class="value" id="hazardValue">8%</span></label><input id="hazardRate" type="range" min="0" max="50" value="8"></div>
+  <button id="generate" class="primary" style="width:100%">✦ Generate map</button>
+  <button id="variation" style="width:100%;margin-top:6px">Generate another variation</button>
+ </section>
+ <section class="panel">
+  <div class="heading">Background designer</div>
+  <div class="field"><label>Theme</label><select id="theme"><option value="midnight">Midnight purple</option><option value="ocean">Deep ocean</option><option value="emerald">Emerald</option><option value="ember">Ember</option><option value="mono">Monochrome</option></select></div>
+  <div class="field"><label>Pattern</label><select id="pattern"><option value="grid">Competitive grid</option><option value="dots">Dots</option><option value="stripes">Diagonal stripes</option><option value="chevron">Chevron</option><option value="none">Plain</option></select></div>
+  <button id="applyBackground" style="width:100%">Apply background</button>
+  <p class="muted" style="margin:8px 0 0">The decoration is added as non-colliding map geometry, so it stays with the exported map.</p>
+ </section>
+ <section class="panel">
+  <div class="heading">Import a map</div>
+  <textarea id="importBox" placeholder="Paste a Bonk.io map code or a Map Forge project JSON..."></textarea>
+  <button id="import" class="primary" style="width:100%;margin-top:7px">Import map</button>
+ </section>
+</aside>
+<section class="center">
+ <div class="panel">
+  <div class="canvas-head">
+   <div><b>Map workspace</b><div class="muted">730 × 500 preview · click to place · drag to move</div></div>
+   <div class="toolbar">
+    <button class="active" data-tool="select">Select</button>
+    <button data-tool="platform">Platform</button>
+    <button data-tool="wall">Wall</button>
+    <button data-tool="circle">Circle</button>
+    <button data-tool="poly">Polygon</button>
+    <button data-tool="hazard">Hazard</button>
+    <button data-tool="bounce">Bouncer</button>
+    <button data-tool="dynamic">Moving</button>
+    <button data-tool="spawn">Spawn</button>
+    <button data-tool="joint">Joint</button>
+    <button data-tool="erase">Erase</button>
+   </div>
+  </div>
+  <div class="canvas-shell"><canvas id="canvas" width="730" height="500"></canvas></div>
+  <div class="stats"><span>Bodies: <b id="bodies">0</b></span><span>Fixtures: <b id="fixtures">0</b></span><span>Joints: <b id="joints">0</b></span><span>Spawns: <b id="spawns">0</b></span><span>Tool: <b id="toolName">Select</b></span></div>
+  <div id="status" class="status">Ready. Choose a template or place objects on the map.</div>
+ </div>
+ <div class="panel">
+  <div class="heading">Joint builder</div>
+  <div class="two">
+   <div class="field"><label>Body A</label><select id="jointA"></select></div>
+   <div class="field"><label>Body B</label><select id="jointB"></select></div>
+  </div>
+  <div class="two">
+   <div class="field"><label>Joint type</label><select id="jointType"><option value="hinge">Hinge / revolute</option><option value="distance">Distance</option><option value="slider">Linear path</option><option value="spring">Spring</option></select></div>
+   <div class="field"><label>Joint strength</label><input id="jointStrength" type="number" value="0" min="0" step="1"></div>
+  </div>
+  <button id="connect" class="primary">Connect bodies</button>
+  <div id="jointList" style="margin-top:7px"></div>
+ </div>
+ <div class="panel">
+  <div class="heading">Map code export</div>
+  <div class="field"><label>Bonk.io map database string</label><textarea id="output" placeholder="Your encoded map code will appear here..."></textarea></div>
+  <div class="two"><button id="copyCode" class="primary">Copy Bonk map code</button><button id="copyProject">Copy project JSON</button></div>
+  <p class="muted" style="margin:8px 0 0">Bonk map code is for importing into the game. Project JSON is an editable backup for this app.</p>
+ </div>
+</section>
+<aside class="right">
+ <section class="panel">
+  <div class="heading">Object inspector</div>
+  <div id="inspector" class="inspector-empty">Select an object in the map to change its position, size, rotation, color, collision, or physics.</div>
+ </section>
+ <section class="panel">
+  <div class="heading">Map settings</div>
+  <div class="field"><label>Grid size</label><select id="gridSize"><option>10</option><option>20</option><option selected>25</option><option>50</option></select></div>
+  <div class="checkrow">Respawn on death <input id="respawn" type="checkbox"></div>
+  <div class="checkrow">Players don't collide <input id="noCollision" type="checkbox"></div>
+  <div class="checkrow">Flying map <input id="flying" type="checkbox"></div>
+  <div class="field"><label>Pixels per meter</label><input id="ppm" type="number" min="1" max="100" value="12"></div>
+  <button id="applySettings" style="width:100%">Apply map settings</button>
+ </section>
+ <section class="panel">
+  <div class="heading">Map quality check</div>
+  <div id="validation" class="muted">Not checked yet.</div>
+  <button id="checkMap" style="width:100%;margin-top:9px">Check map structure</button>
+ </section>
+</aside>
+</main>
+<script type="module">
+import {
+ getBlankMap,getNewBody,getNewFixture,getNewBoxShape,getNewCircleShape,getNewPolyShape,
+ getNewRevoluteJoint,getNewDistanceJoint,getNewLPJJoint,getNewLSJJoint,getNewSpawn,
+ encodeToDatabase,decodeFromDatabase,validateMap
+} from "https://esm.sh/bonk-map@0.1.5";
+
+const W=730,H=500, $=id=>document.getElementById(id);
+const canvas=$("canvas"),ctx=canvas.getContext("2d");
+const themes={
+ midnight:["#151225","#282044","#423566","#7c69af"],
+ ocean:["#0e1c30","#19364c","#24546b","#5dc4df"],
+ emerald:["#10241f","#1a4436","#2e6952","#73d5aa"],
+ ember:["#251719","#47262c","#763e42","#d87552"],
+ mono:["#161a22","#292f3a","#485365","#a2adbd"]
+};
+let map=getBlankMap(),tool="select",selected=-1,selectedSpawn=-1,drag=null,pendingJoint=-1;
+let undoStack=[],redoStack=[],preset="duel";
+const clone=x=>JSON.parse(JSON.stringify(x));
+const status=(s,kind="")=>{$("status").textContent=s;$("status").className="status "+kind};
+const colorNum=c=>parseInt(c.slice(1),16);
+const hex=n=>"#"+(Number(n)>>>0).toString(16).padStart(6,"0").slice(-6);
+const pxm=()=>map.physics.pixelsPerMeter||12;
+const rngFor=seed=>{let s=(Number(seed)>>>0)||1;return()=>{s+=0x6D2B79F5;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}};
+function snapshot(){undoStack.push(clone(map));if(undoStack.length>40)undoStack.shift();redoStack=[];historyButtons()}
+function historyButtons(){$("undo").disabled=!undoStack.length;$("redo").disabled=!redoStack.length}
+function refreshStats(){
+ $("bodies").textContent=map.physics.bodies.length;$("fixtures").textContent=map.physics.fixtures.length;
+ $("joints").textContent=map.physics.joints.length;$("spawns").textContent=map.spawns.length;
+ $("toolName").textContent=tool[0].toUpperCase()+tool.slice(1);
+ refreshJointUI();historyButtons();
+}
+function bodyXY(b){return[b.position[0]*pxm(),H-b.position[1]*pxm()]}
+function bodyShape(b){const f=map.physics.fixtures[b.fixtureIndices[0]];return f&&map.physics.shapes[f.shapeIndex]}
+function bodySize(b){
+ const s=bodyShape(b);if(!s)return[20,20];
+ if(s.type==="ci")return[s.radius*2*pxm(),s.radius*2*pxm()];
+ if(s.type==="bx")return[s.width*pxm(),s.height*pxm()];
+ if(s.type==="po"){const a=s.vertices||[];return a.length?[Math.max(...a.map(v=>v[0]))-Math.min(...a.map(v=>v[0]),)*s.scale*pxm(),Math.max(...a.map(v=>v[1]))*2*s.scale*pxm()]:[40,40]}
+ return[40,40]
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle="#111827";ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle="rgba(155,180,210,.10)";ctx.lineWidth=1;
+ for(let x=0;x<=W;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ for(let y=0;y<=H;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ const order=map.physics.bodyRenderOrder.length?map.physics.bodyRenderOrder:map.physics.bodies.map((_,i)=>i);
+ order.forEach(i=>{const b=map.physics.bodies[i];if(!b)return;b.fixtureIndices.forEach(fi=>{
+  const f=map.physics.fixtures[fi],s=f&&map.physics.shapes[f.shapeIndex];if(!f||!s)return;
+  const p=bodyXY(b),co=s.center||[0,0],x=p[0]+co[0]*pxm(),y=p[1]-co[1]*pxm();
+  ctx.save();ctx.translate(x,y);ctx.rotate(-(b.angle+(s.angle||0)));ctx.fillStyle=hex(f.color);ctx.strokeStyle=f.death?"#ff415e":"rgba(255,255,255,.28)";ctx.lineWidth=f.death?2:1;
+  if(s.type==="bx"){const w=s.width*pxm(),h=s.height*pxm();ctx.fillRect(-w/2,-h/2,w,h);ctx.strokeRect(-w/2,-h/2,w,h)}
+  else if(s.type==="ci"){ctx.beginPath();ctx.arc(0,0,s.radius*pxm(),0,Math.PI*2);ctx.fill();ctx.stroke()}
+  else if(s.type==="po"){(s.vertices||[]).forEach((v,k)=>{const xx=v[0]*s.scale*pxm(),yy=-v[1]*s.scale*pxm();if(k===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy)});ctx.closePath();ctx.fill();ctx.stroke()}
+  if(f.death){ctx.setLineDash([4,4]);ctx.strokeRect(-18,-8,36,16)}
+  if(i===selected){const z=bodySize(b);ctx.setLineDash([4,3]);ctx.strokeStyle="#fff";ctx.strokeRect(-z[0]/2-5,-z[1]/2-5,z[0]+10,z[1]+10)}
+  ctx.restore();
+ })});
+ ctx.save();ctx.setLineDash([5,4]);ctx.strokeStyle="rgba(67,223,207,.75)";
+ map.physics.joints.forEach(j=>{const a=map.physics.bodies[j.bodyA],b=map.physics.bodies[j.bodyB];if(!a||!b)return;const p=bodyXY(a),q=bodyXY(b);ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);ctx.stroke()});ctx.restore();
+ map.spawns.forEach((s,i)=>{ctx.beginPath();ctx.arc(s.x,s.y,9,0,Math.PI*2);ctx.fillStyle=s.red?"#ff637d":s.blue?"#55aaff":"#7be5a7";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();if(i===selectedSpawn){ctx.beginPath();ctx.arc(s.x,s.y,16,0,Math.PI*2);ctx.stroke()}ctx.fillStyle="#fff";ctx.font="10px Arial";ctx.fillText(String(i+1),s.x+12,s.y+4)});
+}
+function render(){draw();refreshStats();showInspector();try{localStorage.setItem("bonkMapForgeProject",JSON.stringify(map))}catch(e){}}
+function addBody(kind,x,y,w,h,color,opts={}){
+ const shapes={box:getNewBoxShape,circle:getNewCircleShape,poly:getNewPolyShape};
+ let shape=shapes[kind]();
+ if(kind==="box"){shape.width=w/pxm();shape.height=h/pxm()}
+ if(kind==="circle")shape.radius=(w/2)/pxm();
+ if(kind==="poly"){shape.scale=1;shape.vertices=[[-w/(2*pxm()),-h/(2*pxm())],[w/(2*pxm()),-h/(2*pxm())],[0,h/(2*pxm())]]}
+ const si=map.physics.shapes.length;map.physics.shapes.push(shape);
+ const f=getNewFixture(si);f.color=colorNum(color);f.name=opts.name||kind;f.death=!!opts.death;f.noPhysics=!!opts.noPhysics;f.restitution=opts.bounce==null?.2:opts.bounce;f.friction=.3;
+ const fi=map.physics.fixtures.length;map.physics.fixtures.push(f);
+ const b=getNewBody();b.position=[x/pxm(),(H-y)/pxm()];b.angle=(opts.angle||0)*Math.PI/180;b.fixtureIndices=[fi];
+ b.settings.name=opts.name||kind;b.settings.type=opts.dynamic?"d":"s";b.settings.restitution=f.restitution;b.settings.friction=f.friction;
+ const bi=map.physics.bodies.length;map.physics.bodies.push(b);map.physics.bodyRenderOrder.push(bi);return bi;
+}
+function addSpawn(x,y,team){const s=getNewSpawn();s.x=x;s.y=y;s.name=team+" spawn";s.red=team==="red"||team==="ffa";s.blue=team==="blue"||team==="ffa";s.ffa=team==="ffa";s.green=false;s.yellow=false;map.spawns.push(s);return map.spawns.length-1}
+function addJoint(type,a,b){
+ let j=type==="hinge"?getNewRevoluteJoint(a,b):type==="distance"?getNewDistanceJoint(a,b):type==="slider"?getNewLPJJoint(a,b):getNewLSJJoint(a,b);
+ if(j.properties){j.properties.drawLine=true;j.properties.collideConnected=false}
+ const strength=Number($("jointStrength").value)||0;
+ if(type==="spring")j.springForce=strength;
+ if(type==="slider")j.pathForce=strength;
+ if(type==="distance")j.properties.softness=Math.max(0,strength/1000);
+ map.physics.joints.push(j);
+}
+function addBG(){
+ const pal=themes[$("theme").value],pattern=$("pattern").value;
+ addBody("box",W/2,H/2,W,H,pal[0],{name:"BG: Base",noPhysics:true});
+ if(pattern==="grid"){
+  for(let x=38;x<W;x+=72)addBody("box",x,H/2,1.3,H,pal[1],{name:"BG: Grid",noPhysics:true});
+  for(let y=35;y<H;y+=68)addBody("box",W/2,y,W,1.3,pal[1],{name:"BG: Grid",noPhysics:true});
+ }else if(pattern==="dots"){
+  for(let x=28;x<W;x+=72)for(let y=28;y<H;y+=68)addBody("circle",x,y,4,4,pal[1],{name:"BG: Dot",noPhysics:true});
+ }else if(pattern==="stripes"){
+  for(let x=-120;x<W+120;x+=80)addBody("box",x,H/2,2,H*1.7,pal[1],{name:"BG: Stripe",noPhysics:true,angle:35});
+ }else if(pattern==="chevron"){
+  for(let y=55;y<H;y+=90)for(let x=45;x<W;x+=110){addBody("box",x,y,32,2,pal[1],{name:"BG: Chevron",noPhysics:true,angle:30});addBody("box",x+25,y+16,32,2,pal[1],{name:"BG: Chevron",noPhysics:true,angle:-30})}
+ }
+}
+function removeBody(i){
+ if(i<0||i>=map.physics.bodies.length)return;
+ const removed=map.physics.bodies.splice(i,1)[0],gone=new Set(removed.fixtureIndices);
+ map.physics.joints=map.physics.joints.filter(j=>j.bodyA!==i&&j.bodyB!==i);
+ map.physics.joints.forEach(j=>{if(j.bodyA>i)j.bodyA--;if(j.bodyB>i)j.bodyB--});
+ map.physics.bodyRenderOrder=map.physics.bodies.map((_,n)=>n);
+ const oldF=map.physics.fixtures,oldS=map.physics.shapes,used=new Set();
+ const fMap=new Map(),sMap=new Map(),newF=[],newS=[];
+ map.physics.bodies.forEach(b=>{b.fixtureIndices=b.fixtureIndices.filter(fi=>!gone.has(fi)).map(fi=>{if(!fMap.has(fi)){const f=clone(oldF[fi]);if(!sMap.has(f.shapeIndex)){sMap.set(f.shapeIndex,newS.length);newS.push(clone(oldS[f.shapeIndex]))}f.shapeIndex=sMap.get(f.shapeIndex);fMap.set(fi,newF.length);newF.push(f)}return fMap.get(fi)})});
+ map.physics.fixtures=newF;map.physics.shapes=newS;selected=-1;
+}
+function seededGenerate(kind,seed){
+ snapshot();preset=kind;map=getBlankMap();map.metadata.name=$("mapName").value||"Competitive Arena";map.metadata.author="Map Forge";map.physics.pixelsPerMeter=12;
+ const r=rngFor(seed),complex=Number($("complexity").value),extra=Math.round(complex/14),sym=Number($("symmetry").value),br=Number($("bounceRate").value),hr=Number($("hazardRate").value),pal=themes[$("theme").value],metal="#788da8",accent=pal[3];
+ addBG();
+ const box=(x,y,w,h,c=metal,o={})=>addBody("box",x,y,w,h,c,o);
+ const circ=(x,y,rad,c="#43dfcf",o={})=>addBody("circle",x,y,rad*2,rad*2,c,o);
+ const mirror=(x,y,w,h,c,o={})=>{box(x,y,w,h,c,o);if(x<W/2&&r()*100<sym)box(W-x,y,w,h,c,o)};
+ if(kind==="duel"){
+  box(365,480,600,20);mirror(185,355,150,17,metal);box(365,275,135,16,accent);mirror(145,245,55,14,metal);box(365,168,100,13,accent);
+ }else if(kind==="steps"){
+  for(let i=0;i<5+extra;i++)mirror(105+i*53,405-i*43,100-r()*18,15,i%2?accent:metal);
+  box(365,475,565,18);box(365,250,78,13,accent);
+ }else if(kind==="spleef"){
+  box(166,468,300,18);box(564,468,300,18);box(365,365,90,14,accent);mirror(218,270,105,14,metal);mirror(135,183,72,14,accent);box(365,125,155,12,metal);
+ }else if(kind==="posts"){
+  box(365,480,620,18);
+  for(let i=0;i<5+extra;i++){const x=75+i*580/(4+extra);box(x,340-r()*35,16,190,"#41445a");if(i%2===0)box(x,220,65,12,accent)}
+ }else if(kind==="bounce"){
+  box(365,480,610,18);mirror(150,365,138,15,metal);mirror(245,255,92,15,accent);box(365,170,100,14,metal);circ(205,320,24,"#48dbca",{bounce:1.9,name:"Bouncer"});circ(525,320,24,"#48dbca",{bounce:1.9,name:"Bouncer"});circ(365,305,22,pal[3],{bounce:2.1,name:"Central bouncer"});
+ }else if(kind==="grid"){
+  box(365,480,620,18);for(let i=0;i<9+extra;i++){const x=55+i*(620/(8+extra)),h=125+r()*130;box(x,390-h/2,11,h,accent);box(x,390-h/2,37,4,metal)}
+ }else if(kind==="snake"){
+  box(365,480,540,14);box(365,112,540,14);for(let i=0;i<7+extra;i++)box(90+i*78,i%2?350:265,75,13,i%2?metal:accent);
+ }else{
+  box(365,480,600,18);
+  for(let i=0;i<5+extra*2;i++){const x=55+r()*620,y=160+r()*270,w=65+r()*100;box(x,y,w,13,r()>.5?metal:accent);if(r()*100<br)circ(x,y-30,18,"#4cdecf",{bounce:1.8,name:"Random bouncer"});if(r()*100<hr)box(x,y+30,w*.65,10,"#090b12",{death:true,name:"Death platform"})}
+ }
+ for(let i=0;i<extra;i++){
+  const x=75+r()*210,y=175+r()*220,w=42+r()*85;
+  mirror(x,y,w,12,metal);
+  if(r()*100<br)mirror(x,y-33,23,23,"#4bdaca",{bounce:1.9,name:"Bouncer"});
+  if(r()*100<hr)mirror(x,y+25,w*.5,10,"#080b12",{death:true,name:"Death strip"});
+ }
+ addSpawn(105,430,"red");addSpawn(625,430,"blue");
+ setSettingsUI();render();status("Generated "+kind+" arena. Seed "+seed+".","good");
+}
+function setSettingsUI(){$("mapName").value=map.metadata.name||"Arena";$("gridSize").value=map.settings.gridSize||25;$("respawn").checked=!!map.settings.respawnOnDeath;$("noCollision").checked=!!map.settings.noCollision;$("flying").checked=!!map.settings.canFly;$("ppm").value=map.physics.pixelsPerMeter||12}
+function selectedFixture(){const b=map.physics.bodies[selected];if(!b)return null;const fi=b.fixtureIndices[0];return{b,fi,f:map.physics.fixtures[fi],s:map.physics.shapes[map.physics.fixtures[fi].shapeIndex]}}
+function field(parent,labelText,id,value,type="text"){
+ const wrap=document.createElement("div");wrap.className="field";const lab=document.createElement("label");lab.textContent=labelText;const inp=document.createElement("input");inp.id=id;inp.type=type;inp.value=value;wrap.append(lab,inp);parent.append(wrap);return inp
+}
+function showInspector(){
+ const el=$("inspector");el.innerHTML="";
+ if(selected>=0){
+  const v=selectedFixture();if(!v){el.textContent="Select an object.";return}
+  const p=bodyXY(v.b),w=v.s.type==="ci"?v.s.radius*2*pxm():v.s.width*pxm(),h=v.s.type==="ci"?v.s.radius*2*pxm():v.s.height*pxm();
+  const nm=field(el,"Name","objName",v.b.settings.name||"Object");const pair=document.createElement("div");pair.className="two";el.append(pair);
+  field(pair,"X","objX",p[0].toFixed(1),"number");field(pair,"Y","objY",p[1].toFixed(1),"number");
+  const pair2=document.createElement("div");pair2.className="two";el.append(pair2);field(pair2,"Width","objW",w.toFixed(1),"number");field(pair2,"Height","objH",h.toFixed(1),"number");
+  field(el,"Rotation (degrees)","objAngle",(v.b.angle*180/Math.PI).toFixed(1),"number");field(el,"Color","objColor",hex(v.f.color),"color");field(el,"Bounciness","objBounce",v.f.restitution,"number");
+  const check=(text,id,val)=>{const row=document.createElement("div");row.className="checkrow";const span=document.createElement("span");span.textContent=text;const input=document.createElement("input");input.type="checkbox";input.id=id;input.checked=val;row.append(span,input);el.append(row);return input};
+  const death=check("Death / lethal", "objDeath",v.f.death),noPhys=check("Non-colliding", "objNoPhysics",v.f.noPhysics),dyn=check("Dynamic body", "objDynamic",v.b.settings.type==="d");
+  const save=document.createElement("button");save.className="primary";save.textContent="Apply changes";save.style.width="100%";save.onclick=()=>{
+   snapshot();const ppm=pxm();v.b.settings.name=nm.value;v.f.name=nm.value;v.b.position=[Number($("objX").value)/ppm,(H-Number($("objY").value))/ppm];
+   if(v.s.type==="ci")v.s.radius=Math.max(1,Number($("objW").value))/(2*ppm);
+   else if(v.s.type==="bx"){v.s.width=Math.max(1,Number($("objW").value))/ppm;v.s.height=Math.max(1,Number($("objH").value))/ppm}
+   v.b.angle=Number($("objAngle").value)*Math.PI/180;v.f.color=colorNum($("objColor").value);v.f.restitution=Number($("objBounce").value);v.b.settings.restitution=v.f.restitution;v.f.death=death.checked;v.f.noPhysics=noPhys.checked;v.b.settings.type=dyn.checked?"d":"s";render();status("Object updated.","good")
+  };el.append(save);
+  const del=document.createElement("button");del.textContent="Delete object";del.style.width="100%";del.style.marginTop="6px";del.onclick=()=>{snapshot();removeBody(selected);render()};el.append(del);
+ }else if(selectedSpawn>=0){
+  const s=map.spawns[selectedSpawn];field(el,"Spawn name","spName",s.name);field(el,"X","spX",s.x,"number");field(el,"Y","spY",s.y,"number");
+  const save=document.createElement("button");save.className="primary";save.textContent="Apply spawn";save.style.width="100%";save.onclick=()=>{snapshot();s.name=$("spName").value;s.x=Number($("spX").value);s.y=Number($("spY").value);render()};el.append(save);
+  const del=document.createElement("button");del.textContent="Delete spawn";del.style.width="100%";del.style.marginTop="6px";del.onclick=()=>{snapshot();map.spawns.splice(selectedSpawn,1);selectedSpawn=-1;render()};el.append(del);
+ }else{el.textContent="Select an object in the map to change its position, size, rotation, color, collision, or physics."}
+}
+function hitBody(x,y){
+ for(let i=map.physics.bodies.length-1;i>=0;i--){const b=map.physics.bodies[i],f=map.physics.fixtures[b.fixtureIndices[0]];if(f&&f.noPhysics)continue;const p=bodyXY(b),z=bodySize(b);if(Math.abs(x-p[0])<z[0]/2+8&&Math.abs(y-p[1])<z[1]/2+8)return i}
+ return -1
+}
+function canvasPoint(e){const r=canvas.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+canvas.addEventListener("pointerdown",e=>{
+ const p=canvasPoint(e),x=p[0],y=p[1];canvas.setPointerCapture(e.pointerId);
+ if(tool==="select"){
+  selected=hitBody(x,y);selectedSpawn=-1;
+  if(selected<0){selectedSpawn=map.spawns.findIndex(s=>Math.hypot(s.x-x,s.y-y)<17)}
+  if(selected>=0)drag={i:selected};
+  render();return
+ }
+ if(tool==="erase"){const i=hitBody(x,y);if(i>=0){snapshot();removeBody(i)}else{const si=map.spawns.findIndex(s=>Math.hypot(s.x-x,s.y-y)<17);if(si>=0){snapshot();map.spawns.splice(si,1)}}render();return}
+ if(tool==="joint"){const i=hitBody(x,y);if(i>=0){if(pendingJoint<0){pendingJoint=i;status("First body selected. Click a second body.")}else if(pendingJoint!==i){snapshot();addJoint($("jointType").value,pendingJoint,i);pendingJoint=-1;render();status("Joint created.","good")}}return}
+ snapshot();let i=-1;
+ if(tool==="platform")i=addBody("box",x,y,130,18,"#788da8",{name:"Platform"});
+ if(tool==="wall")i=addBody("box",x,y,18,145,"#788da8",{name:"Wall"});
+ if(tool==="circle")i=addBody("circle",x,y,48,48,"#9679ed",{name:"Circle"});
+ if(tool==="poly")i=addBody("poly",x,y,65,55,"#ab8af7",{name:"Polygon"});
+ if(tool==="hazard")i=addBody("box",x,y,100,14,"#080b12",{death:true,name:"Death platform"});
+ if(tool==="bounce")i=addBody("circle",x,y,48,48,"#43dfcf",{bounce:1.9,name:"Bouncer"});
+ if(tool==="dynamic")i=addBody("box",x,y,100,17,"#c89d62",{dynamic:true,name:"Moving platform"});
+ if(tool==="spawn"){selectedSpawn=addSpawn(x,y,"ffa");selected=-1}
+ selected=i;render();
+});
+canvas.addEventListener("pointermove",e=>{if(!drag)return;const p=canvasPoint(e),b=map.physics.bodies[drag.i];if(!b)return;b.position=[p[0]/pxm(),(H-p[1])/pxm()];draw()});
+canvas.addEventListener("pointerup",()=>{if(drag)render();drag=null});
+document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{tool=b.dataset.tool;pendingJoint=-1;document.querySelectorAll("[data-tool]").forEach(x=>x.classList.remove("active"));b.classList.add("active");refreshStats()});
+document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>seededGenerate(b.dataset.preset,Number($("seed").value)));
+function refreshJointUI(){
+ const opts=map.physics.bodies.map((b,i)=>'<option value="'+i+'">'+i+': '+String(b.settings.name||"Body "+i).replace(/[&<>"]/g,"")+'</option>').join("");
+ $("jointA").innerHTML=opts;$("jointB").innerHTML=opts;
+ $("jointList").innerHTML=map.physics.joints.map((j,i)=>'<div class="joint-row"><span>'+i+': '+j.type+' ('+j.bodyA+' ↔ '+j.bodyB+')</span><button data-jdel="'+i+'">×</button></div>').join("")||'<div class="muted">No joints yet.</div>';
+ document.querySelectorAll("[data-jdel]").forEach(b=>b.onclick=()=>{snapshot();map.physics.joints.splice(Number(b.dataset.jdel),1);render()});
+}
+$("connect").onclick=()=>{const a=Number($("jointA").value),b=Number($("jointB").value);if(a===b||!map.physics.bodies[a]||!map.physics.bodies[b]){status("Choose two different bodies.","error");return}snapshot();addJoint($("jointType").value,a,b);render();status("Joint connected.","good")};
+["complexity","symmetry","bounceRate","hazardRate"].forEach(id=>$(id).oninput=()=>{const s=id==="symmetry"||id==="bounceRate"||id==="hazardRate"?"%":"";const target={complexity:"complexValue",symmetry:"symValue",bounceRate:"bounceValue",hazardRate:"hazardValue"}[id];$(target).textContent=$(id).value+s});
+$("newSeed").onclick=()=>{$("seed").value=Math.floor(Math.random()*99999999)+1;$("seedValue").textContent=$("seed").value};
+$("seed").oninput=()=>{$("seedValue").textContent=$("seed").value};
+$("generate").onclick=()=>seededGenerate(preset,Number($("seed").value));
+$("variation").onclick=()=>{$("newSeed").click();seededGenerate(preset,Number($("seed").value))};
+$("applyBackground").onclick=()=>{
+ snapshot();const keep=[];map.physics.bodies.forEach((b,i)=>{const f=map.physics.fixtures[b.fixtureIndices[0]];if(!f||!f.name.startsWith("BG:"))keep.push(i)});
+ for(let i=map.physics.bodies.length-1;i>=0;i--){const f=map.physics.fixtures[map.physics.bodies[i].fixtureIndices[0]];if(f&&f.name.startsWith("BG:"))removeBody(i)}
+ addBG();render();status("Background applied.","good")
+};
+$("applySettings").onclick=()=>{snapshot();map.metadata.name=$("mapName").value;map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;const p=Number($("ppm").value);if(p>0&&p<=100)map.physics.pixelsPerMeter=p;render();status("Map settings applied.","good")};
+$("undo").onclick=()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()};
+$("redo").onclick=()=>{if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()};
+$("newMap").onclick=()=>{snapshot();map=getBlankMap();map.metadata.name="New Arena";selected=-1;selectedSpawn=-1;setSettingsUI();render();status("New map created.")};
+function validate(){
+ try{const r=validateMap(map);$("validation").innerHTML=r.valid?'<span style="color:#7be5a7">✓ Map structure is valid.</span>':'<span style="color:#ff6d83">Issues found:</span><br>'+r.issues.map(i=>String(i.path||"Map")+": "+String(i.message||"Invalid")).join("<br>");status(r.valid?"Map validation passed.":"Map validation found issues.",r.valid?"good":"error");return r.valid}catch(e){status("Validation error: "+e.message,"error");return false}
+}
+$("validate").onclick=validate;$("checkMap").onclick=validate;
+function exportMap(){
+ try{map.metadata.name=$("mapName").value||map.metadata.name;if(!validate())return;const code=encodeToDatabase(map);$("output").value=code;copy(code)}catch(e){status("Export failed: "+e.message,"error")}
+}
+async function copy(t){try{await navigator.clipboard.writeText(t);status("Copied to clipboard.","good")}catch(e){$("output").value=t;$("output").focus();$("output").select();status("Text selected. Press Ctrl+C to copy.")}}
+$("export").onclick=exportMap;$("copyCode").onclick=()=>{$("output").value?copy($("output").value):exportMap()};
+$("copyProject").onclick=()=>copy(JSON.stringify(map,null,2));
+$("import").onclick=()=>{
+ try{const raw=$("importBox").value.trim();if(!raw)throw Error("Paste a map code or project JSON first.");let data;if(raw[0]==="{"||raw[0]==="["){data=JSON.parse(raw);if(data.map)data=data.map}else data=decodeFromDatabase(raw);if(!data.physics||!data.metadata)throw Error("This does not look like a Bonk map.");const check=validateMap(data);snapshot();map=data;selected=-1;selectedSpawn=-1;setSettingsUI();render();$("validation").textContent=check.valid?"Imported map is valid.":"Imported; review validation issues.";status("Map imported.",check.valid?"good":"")}catch(e){status("Import failed: "+e.message,"error")}
+};
+function setSettingsUI(){$("mapName").value=map.metadata.name||"Arena";$("gridSize").value=map.settings.gridSize||25;$("respawn").checked=!!map.settings.respawnOnDeath;$("noCollision").checked=!!map.settings.noCollision;$("flying").checked=!!map.settings.canFly;$("ppm").value=map.physics.pixelsPerMeter||12}
+document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){$("undo").click();e.preventDefault()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){$("redo").click();e.preventDefault()}if(e.key==="Escape"){tool="select";document.querySelector('[data-tool="select"]').click()}if((e.key==="Delete"||e.key==="Backspace")&&selected>=0){snapshot();removeBody(selected);render()}});
+try{const s=localStorage.getItem("bonkMapForgeProject");if(s){const d=JSON.parse(s);if(d.physics&&d.metadata)map=d}}catch(e){}
+setSettingsUI();if(!map.physics.bodies.length&&!map.spawns.length)seededGenerate("duel",28471);else{render();status("Previous project restored.","good")}
+</script>
+</body>
+</html>
