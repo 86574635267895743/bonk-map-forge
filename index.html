@@ -98,6 +98,7 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
   </div>
   <div class="canvas-shell"><canvas id="canvas" width="730" height="500"></canvas></div>
   <div class="stats"><span>Physics bodies: <b id="bodies">0</b></span><span>Decorations: <b id="decorations">0</b></span><span>Fixtures: <b id="fixtures">0</b></span><span>Joints: <b id="joints">0</b></span><span>Spawns: <b id="spawns">0</b></span><span>Tool: <b id="toolName">Select</b></span></div>
+  <div class="muted" style="margin-top:7px">Death surfaces use red hatching · joints show colored anchors, rods, rails and springs · full gameplay physics runs in Bonk.io after export.</div>
   <div id="status" class="status">Ready. Generate a layout or place objects on the map.</div>
  </div>
  <div class="panel">
@@ -517,6 +518,7 @@ function addMapDecorations(r,p,pattern){
    const y=105+k*285;
    deco(x,y,38,2,accent,dir*(10+k*5),"Corner slash");
    deco(x+dir*12,y+12,24,2,glow,-dir*18,"Corner slash");
+   deco(x+dir*20,y+27,9,9,glow,45,"Corner diamond");
   }
  }
  if(pattern==="dots"){
@@ -540,7 +542,7 @@ function addMapDecorations(r,p,pattern){
 }
 function generate(style,seed){
  snapshot();
- const r=rngFor(seed),complex=Number($("complexity").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
+ const r=rngFor(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
  const themeValue=$("theme").value,patternValue=$("pattern").value;
  generatedPalette=themeValue==="random"?makeRandomPalette(r):(palettes[themeValue]||palettes.midnight);
  const pal=activePalette(),platform=pal[3],highlight=pal[4],support=pal[2];
@@ -551,7 +553,7 @@ function generate(style,seed){
  map.metadata.author="Map Forge";map.settings.gridSize=Number($("gridSize").value)||25;
  const box=(x,y,w,h,c,angle,name,options)=>addBody("box",x,y,w,h,c,{angle:angle||0,name:name||"Platform",...(options||{})});
  const ball=(x,y,d,c,rest,name)=>addBody("circle",x,y,d,0,c,{restitution:rest,name:name||"Bounce pad"});
- const pair=(x,y,w,h,c,angle,name)=>mirrorPlatform(x,y,w,h,c,angle,name,0,r);
+ const pair=(x,y,w,h,c,angle,name)=>mirrorPlatform(x,y,w,h,c,angle,name,100-sym,r);
  const mode=style==="random"?["classic","competitive","simple","bounce","complex"][Math.floor(r()*5)]:style;
  const layout=Math.floor(r()*4);
 
