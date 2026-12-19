@@ -243,7 +243,7 @@ function bodySize(b){
 }
 function refreshStats(){
  $("bodies").textContent=map.physics.bodies.filter(b=>b.fixtureIndices.some(i=>map.physics.fixtures[i]&&!map.physics.fixtures[i].noPhysics)).length;
- $("decorations").textContent=map.physics.bodies.filter(b=>b.fixtureIndices.length&&b.fixtureIndices.every(i=>map.physics.fixtures[i]&&map.physics.fixtures[i].noPhysics)).length;
+ $("decorations").textContent=map.physics.fixtures.filter(f=>f.noPhysics).length;
  $("fixtures").textContent=map.physics.fixtures.length;
  $("joints").textContent=map.physics.joints.length;$("spawns").textContent=map.spawns.length;
  $("toolName").textContent=tool[0].toUpperCase()+tool.slice(1);
@@ -491,11 +491,23 @@ function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
 }
 function addMapDecorations(r,p,pattern){
  const edge=p[2],accent=p[3],glow=p[4];
+ // Keep all decorative fixtures inside one static, no-physics Bonk body. This
+ // avoids creating dozens of separate bodies while preserving individual shapes.
+ const groupIndex=addBody("box",W/2,H/2,2,2,edge,{name:"Map decoration layer",noPhysics:true,friction:0,restitution:0,density:0});
+ const group=map.physics.bodies[groupIndex];
+ map.physics.shapes.pop();map.physics.fixtures.pop();group.fixtureIndices=[];
  const deco=(x,y,w,h,c,angle,name,kind)=>{
-  return addBody(kind||"box",x,y,w,h,c,{name:name||"No-physics decoration",noPhysics:true,angle:angle||0,friction:0,restitution:0,density:0});
+  const center=[x-W/2,y-H/2],shape=kind==="circle"
+   ?{type:"ci",radius:Math.max(1,w/2),center,shrink:false}
+   :{type:"bx",width:Math.max(1,w),height:Math.max(1,h),center,angle:(angle||0)*Math.PI/180,shrink:false};
+  const si=map.physics.shapes.length;map.physics.shapes.push(shape);
+  const fi=map.physics.fixtures.length;map.physics.fixtures.push({
+   shapeIndex:si,name:name||"Map decoration",friction:0,frictionPlayers:null,
+   restitution:0,density:0,color:colorInt(c),death:false,noPhysics:true,noGrapple:true
+  });
+  group.fixtureIndices.push(fi);
  };
- // Thin frame and corner marks make the exported arena feel finished without
- // occupying the central combat lanes. These fixtures are all noPhysics.
+ // Frame stays in the margin; all geometry is exported but does not collide.
  deco(365,18,670,2,edge,0,"Arena top trim");
  deco(365,482,670,2,edge,0,"Arena bottom trim");
  deco(18,250,2,445,edge,0,"Arena left trim");
@@ -506,17 +518,17 @@ function addMapDecorations(r,p,pattern){
    const y=80+k*155;
    deco(x,y,42,2,accent,dir*(8+k*3),"Corner slash");
    deco(x+dir*12,y+12,26,2,glow,-dir*18,"Corner slash");
-   if(pattern==="dots"||pattern==="random")deco(x+dir*18,y+34,7,0,glow,0,"Accent dot","circle");
+   if(pattern==="dots")deco(x+dir*18,y+34,7,0,glow,0,"Accent dot","circle");
    else deco(x+dir*18,y+34,11,11,edge,45,"Accent diamond");
   }
  }
  if(pattern==="dots"){
-  for(let x=245;x<=485;x+=60)for(let y=42;y<=458;y+=95)deco(x,y,3,0,edge,0,"Ambient dot","circle");
+  for(let x=250;x<=490;x+=80){deco(x,48,3,0,edge,0,"Top ambient dot","circle");deco(x,452,3,0,edge,0,"Bottom ambient dot","circle")}
  }else if(pattern==="stripes"){
   for(let k=0;k<5;k++){deco(260+k*52,54,28,2,edge,32,"Floating stripe");deco(470-k*52,446,28,2,edge,-32,"Floating stripe")}
  }else if(pattern==="chevron"){
-  for(let k=0;k<5;k++){
-   const x=250+k*58;
+  for(let k=0;k<4;k++){
+   const x=265+k*58;
    deco(x,58,28,2,accent,28,"Upper chevron");
    deco(x+18,70,28,2,accent,-28,"Upper chevron");
    deco(x,442,28,2,accent,-28,"Lower chevron");
@@ -525,8 +537,7 @@ function addMapDecorations(r,p,pattern){
  }else if(pattern==="grid"){
   for(let k=0;k<4;k++){deco(250+k*78,56,2,24,edge,0,"Grid ornament");deco(250+k*78,444,2,24,edge,0,"Grid ornament")}
  }
- // Small asymmetric glyphs stay along the top and bottom margins, away from
- // the open center where players need room to fight.
+ // Unique seed-driven glyphs remain along the borders, never across the fight lane.
  for(let k=0;k<4;k++){
   const x=rb(r,230,500),y=k<2?42:458,w=rb(r,18,38);
   deco(x,y,w,2,k%2?glow:accent,rb(r,-32,32),"Arena glyph");
@@ -626,7 +637,7 @@ function generate(style,seed){
  // Every decorative fixture is explicitly noPhysics and is exported with the map.
  addMapDecorations(r,pal,bgPattern);
  setSettingsUI();render();$("seedValue").textContent=String(seed);
- status("Generated "+mode+" PvP arena · "+map.physics.bodies.filter(b=>b.fixtureIndices.every(i=>map.physics.fixtures[i].noPhysics)).length+" visual-only decorations · "+map.physics.bodies.filter(b=>b.fixtureIndices.some(i=>!map.physics.fixtures[i].noPhysics)).length+" physics objects · seed "+seed+".","good");
+ status("Generated "+mode+" PvP arena · "+map.physics.fixtures.filter(f=>f.noPhysics).length+" visual-only decoration shapes · "+map.physics.bodies.filter(b=>b.fixtureIndices.some(i=>!map.physics.fixtures[i].noPhysics)).length+" physics objects · seed "+seed+".","good");
 }
 function genY(i,n,r,mode){
  const base=mode==="complex"?205:mode==="competitive"?260:310;
