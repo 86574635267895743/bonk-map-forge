@@ -437,7 +437,7 @@ function addExportBackdrop(){
  }
 }
 function generate(style,seed){
- snapshot();const r=makeRng(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
+ snapshot();const r=rngFor(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
  const pal=palettes[$("theme").value]||palettes.midnight,platform=pal[3],highlight=pal[4],dark="#3c465c";
  map=blankMap();map.metadata.name=($("mapName").value||"Competitive Arena").slice(0,25);map.metadata.author="Map Forge";map.settings.gridSize=Number($("gridSize").value)||25;
  const box=(x,y,w,h,c,angle,name,options)=>addBody("box",x,y,w,h,c,{angle:angle||0,name:name||"Platform",...(options||{})});
