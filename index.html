@@ -182,7 +182,7 @@ function blankMap(){
  };
 }
 // Bonk map coordinates are centered at (0,0), measured in map units.
-// Screen center is (365,250); positive map Y points upward.
+// Screen center is (365,250); positive map Y follows the editor's downward canvas axis.
 function toWorld(x,y){return [x-W/2,y-H/2]}
 function toScreen(x,y){return [W/2+x,H/2+y]}
 function bodyScreen(b){return toScreen(b.position[0],b.position[1])}
@@ -474,7 +474,7 @@ function generate(style,seed){
  // Reflect the route skeleton for fair starts, then perturb within the symmetry control.
  const rightNodes=[];
  mainNodes.forEach((q,i)=>{
-  const rx=W-q.x+randInt(-38,38)*asym,ry=q.y+randInt(-18,18)*asym,rw=Math.max(48,Math.round(q.w*(1+(r()-.5)*.16*asym)));
+  const rx=Math.max(440,Math.min(660,W-q.x+randInt(-38,38)*asym)),ry=q.y+randInt(-18,18)*asym,rw=Math.max(48,Math.round(q.w*(1+(r()-.5)*.16*asym)));
   if(put(rx,ry,rw,q.h,i%2?platform:highlight,q.branch?"Right branch":"Right route "+(i+1),true))rightNodes.push({x:rx,y:ry,w:rw,h:q.h});
  });
  // Randomly select empty central lanes and link side routes without filling the duel area.
@@ -533,7 +533,7 @@ function drawPlayPlayers(){
  if(!playState)return;
  playState.players.forEach((p,i)=>{ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#fff";ctx.font="bold 9px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(i+1),p.x,p.y);ctx.restore()});
 }
-function playKeyDown(e){if(!playing)return;const key=e.key.toLowerCase();if(["arrowleft","arrowright","arrowup"," ","enter"].includes(key))e.preventDefault();playKeys.add(key);if(key==="escape")stopPlay()}
+function playKeyDown(e){if(!playing||["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))return;const key=e.key.toLowerCase();if(["arrowleft","arrowright","arrowup"," ","enter"].includes(key))e.preventDefault();playKeys.add(key);if(key==="escape")stopPlay()}
 function playKeyUp(e){playKeys.delete(e.key.toLowerCase())}
 function startPlay(){
  if(playing){stopPlay();return}
@@ -649,6 +649,7 @@ async function exportMap(){
  }catch(e){status("Export failed: "+(e&&e.message||e),"error")}
 }
 async function importMap(){
+ if(playing)stopPlay();
  try{
   let raw=$("importBox").value.trim();if(!raw)throw Error("Paste a Bonk map code, share URL, or project JSON first.");
   let imported;
@@ -687,8 +688,8 @@ function bind(){
  $("playToggle").addEventListener("click",startPlay);
  $("showGrid").addEventListener("change",draw);$("snapToGrid").addEventListener("change",draw);
  $("applySettings").addEventListener("click",()=>{snapshot();map.metadata.name=($("mapName").value||"Arena").slice(0,25);map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(5,Math.min(30,Number($("ppm").value)||12));render();status("Bonk map settings and grid applied.","good")});
- $("undo").addEventListener("click",()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
- $("redo").addEventListener("click",()=>{if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
+ $("undo").addEventListener("click",()=>{if(playing)stopPlay();if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
+ $("redo").addEventListener("click",()=>{if(playing)stopPlay();if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
   $("connect").addEventListener("click",()=>{
   const a=Number($("jointA").value),b=Number($("jointB").value);
   if(a<0||!map.physics.bodies[a]){status("Choose a real Body A. Body B may be Ground / none.","error");return}
