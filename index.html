@@ -530,6 +530,104 @@ function runGenerate(randomizeSeed){
  preferredStyle=$("generationStyle").value;const seed=Math.floor(Math.random()*900000000)+10000000;
  $("seed").value=String(seed);$("seedValue").textContent=String(seed);generate(preferredStyle,seed);
 }
+
+function spawnWorld(team){
+ const spawn=map.spawns.find(q=>team==="red"?q.red:q.blue)||map.spawns[0];
+ return spawn?{x:spawn.x+W/2,y:spawn.y+H/2,vx:spawn.velocityX||0,vy:spawn.velocityY||0}:{x:team==="red"?120:610,y:300,vx:0,vy:0};
+}
+function drawPlayPlayers(){
+ if(!playState)return;
+ playState.players.forEach((p,i)=>{ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle="#fff";ctx.font="bold 9px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(i+1),p.x,p.y);ctx.restore()});
+}
+function playKeyDown(e){if(!playing)return;const key=e.key.toLowerCase();if(["arrowleft","arrowright","arrowup"," ","enter"].includes(key))e.preventDefault();playKeys.add(key);if(key==="escape")stopPlay()}
+function playKeyUp(e){playKeys.delete(e.key.toLowerCase())}
+function startPlay(){
+ if(playing){stopPlay();return}
+ playing=true;playOriginalBodies=clone(map.physics.bodies);
+ const first=spawnWorld("red"),second=spawnWorld("blue"),jointLengths=new Map(),groundPivots=new Map();
+ map.physics.joints.forEach(j=>{
+  const body=map.physics.bodies[j.bodyA];if(!body)return;
+  if(j.type==="d"){const pA=worldLocal(body,j.anchorA||[0,0]),other=j.bodyB>=0?map.physics.bodies[j.bodyB]:null,pB=other?worldLocal(other,j.anchorB||[0,0]):(j.anchorB||[body.position[0],body.position[1]+85]);jointLengths.set(j,Math.hypot(pB[0]-pA[0],pB[1]-pA[1]))}
+  if(j.type==="rv"&&j.bodyB<0)groundPivots.set(j,worldLocal(body,j.anchorA||[0,0]));
+ });
+ playState={time:0,jointLengths,groundPivots,players:[
+  {...first,spawn:{x:first.x,y:first.y},r:11,grounded:false,color:"#f05268",deaths:0},
+  {...second,spawn:{x:second.x,y:second.y},r:11,grounded:false,color:"#45a9ff",deaths:0}
+ ]};
+ playKeys.clear();$("playToggle").textContent="■ Stop test";
+ status("Test running · P1 A/D/W or Space · P2 arrows/Enter · Esc to stop.","good");
+ document.addEventListener("keydown",playKeyDown);document.addEventListener("keyup",playKeyUp);
+ playLastTime=0;playRaf=requestAnimationFrame(playFrame);draw();
+}
+function stopPlay(){
+ if(!playing)return;playing=false;cancelAnimationFrame(playRaf);
+ document.removeEventListener("keydown",playKeyDown);document.removeEventListener("keyup",playKeyUp);
+ if(playOriginalBodies)map.physics.bodies=playOriginalBodies;
+ playOriginalBodies=null;playState=null;playKeys.clear();$("playToggle").textContent="▶ Play test";
+ render();status("Test stopped. Your editor map is restored.");
+}
+function bodyRect(body,shape){const center=shape.center||[0,0];return{x:body.position[0]+W/2+center[0],y:body.position[1]+H/2+center[1],w:shape.width||0,h:shape.height||0}}
+function collidePlayer(player,previousX,previousY){
+ player.grounded=false;
+ for(const body of map.physics.bodies)for(const fixtureIndex of body.fixtureIndices){
+  const fixture=map.physics.fixtures[fixtureIndex],shape=fixture&&map.physics.shapes[fixture.shapeIndex];if(!fixture||!shape||fixture.noPhysics)continue;
+  if(shape.type==="bx"&&Math.abs(body.angle)<.02){
+   const box=bodyRect(body,shape),left=box.x-box.w/2,right=box.x+box.w/2,top=box.y-box.h/2,bottom=box.y+box.h/2;
+   const overX=player.x+player.r>left&&player.x-player.r<right,overY=player.y+player.r>top&&player.y-player.r<bottom;
+   if(overX&&player.vy>=0&&previousY+player.r<=top+5&&player.y+player.r>=top){player.y=top-player.r;player.vy=fixture.restitution>0.9?-Math.max(170,Math.abs(player.vy)*Math.min(1.8,fixture.restitution)):0;player.grounded=player.vy===0}
+   else if(overX&&player.vy<0&&previousY-player.r>=bottom-5&&player.y-player.r<=bottom){player.y=bottom+player.r;player.vy=0}
+   else if(overY&&player.vx>0&&previousX+player.r<=left+5&&player.x+player.r>=left){player.x=left-player.r;player.vx=0}
+   else if(overY&&player.vx<0&&previousX-player.r>=right-5&&player.x-player.r<=right){player.x=right+player.r;player.vx=0}
+   if(fixture.death&&overX&&overY){player.x=player.spawn.x;player.y=player.spawn.y;player.vx=player.vy=0;player.deaths++}
+  }else if(shape.type==="ci"){
+   const cx=body.position[0]+W/2+(shape.center?.[0]||0),cy=body.position[1]+H/2+(shape.center?.[1]||0),radius=shape.radius+player.r,dx=player.x-cx,dy=player.y-cy,distance=Math.hypot(dx,dy);
+   if(distance<radius&&distance>0){const nx=dx/distance,ny=dy/distance;player.x=cx+nx*radius;player.y=cy+ny*radius;const normal=player.vx*nx+player.vy*ny;if(normal<0){const bounce=Math.max(.2,fixture.restitution||0);player.vx-=(1+bounce)*normal*nx;player.vy-=(1+bounce)*normal*ny}if(fixture.death){player.x=player.spawn.x;player.y=player.spawn.y;player.vx=player.vy=0;player.deaths++}}
+  }
+ }
+}
+function solvePreviewJoints(dt){
+ if(!playState)return;
+ const at=(body,local)=>worldLocal(body,local||[0,0]);
+ for(const joint of map.physics.joints){
+  const bodyA=map.physics.bodies[joint.bodyA];if(!bodyA)continue;
+  const bodyB=joint.bodyB!=null&&joint.bodyB>=0?map.physics.bodies[joint.bodyB]:null;
+  if(joint.type==="lpj"&&bodyA.settings.type==="d"){
+   const length=Math.max(0,joint.pathLength||80),lower=joint.pathLower??-length,upper=joint.pathUpper??length,mid=(lower+upper)/2,amplitude=Math.max(0,(upper-lower)/2||length),offset=mid+Math.sin(playState.time*1.2)*amplitude,angle=joint.pathAngle||0;
+   bodyA.position[0]=(joint.pathStartX??bodyA.position[0])+Math.cos(angle)*offset;bodyA.position[1]=(joint.pathStartY??bodyA.position[1])+Math.sin(angle)*offset;bodyA.linearVelocity=[0,0];
+  }else if(joint.type==="rv"&&bodyA.settings.type==="d"&&!bodyB){
+   const pivot=playState.groundPivots.get(joint)||at(bodyA,joint.anchorA),anchor=joint.anchorA||[0,0],angle=bodyA.angle;
+   bodyA.position[0]=pivot[0]-anchor[0]*Math.cos(angle)+anchor[1]*Math.sin(angle);bodyA.position[1]=pivot[1]-anchor[0]*Math.sin(angle)-anchor[1]*Math.cos(angle);
+  }else if(joint.type==="d"){
+   const pA=at(bodyA,joint.anchorA),pB=bodyB?at(bodyB,joint.anchorB):(joint.anchorB||[bodyA.position[0],bodyA.position[1]+85]),dx=pB[0]-pA[0],dy=pB[1]-pA[1],distance=Math.max(1,Math.hypot(dx,dy)),error=distance-(playState.jointLengths.get(joint)||distance);
+   if(bodyA.settings.type==="d"&&(!bodyB||bodyB.settings.type!=="d")){bodyA.position[0]+=dx/distance*error*.85;bodyA.position[1]+=dy/distance*error*.85}
+   else if(bodyB&&bodyB.settings.type==="d"&&bodyA.settings.type!=="d"){bodyB.position[0]-=dx/distance*error*.85;bodyB.position[1]-=dy/distance*error*.85}
+  }else if(joint.type==="lsj"&&bodyA.settings.type==="d"){
+   const dx=(joint.springStartX??bodyA.position[0])-bodyA.position[0],dy=(joint.springStartY??bodyA.position[1])-bodyA.position[1],distance=Math.max(1,Math.hypot(dx,dy)),rest=joint.springLength??distance,force=(distance-rest)*Math.min(80,Math.max(2,(joint.springForce||400)/5000));
+   bodyA.linearVelocity[0]+=dx/distance*force*dt;bodyA.linearVelocity[1]+=dy/distance*force*dt;
+  }
+ }
+}
+function playFrame(now){
+ if(!playing||!playState)return;
+ const dt=playLastTime?Math.min(.033,(now-playLastTime)/1000):1/60;playLastTime=now;playState.time+=dt;
+ playState.players.forEach((player,index)=>{
+  const left=playKeys.has(index?"arrowleft":"a"),right=playKeys.has(index?"arrowright":"d"),jump=playKeys.has(index?"arrowup":"w")||(index===0&&playKeys.has(" "))||(index===1&&playKeys.has("enter"));
+  const previousX=player.x,previousY=player.y;
+  if(left)player.vx-=560*dt;if(right)player.vx+=560*dt;if(!left&&!right)player.vx*=Math.pow(.84,dt*60);
+  player.vx=Math.max(-245,Math.min(245,player.vx));player.vy=Math.min(650,player.vy+610*dt);
+  if(jump&&player.grounded){player.vy=-285;player.grounded=false}
+  player.x+=player.vx*dt;player.y+=player.vy*dt;collidePlayer(player,previousX,previousY);
+  if(player.x<player.r+4){player.x=player.r+4;player.vx=0}if(player.x>W-player.r-4){player.x=W-player.r-4;player.vx=0}
+  if(player.y>H+40){player.x=player.spawn.x;player.y=player.spawn.y;player.vx=player.vy=0;player.deaths++}if(player.y<4){player.y=4;player.vy=0}
+ });
+ const first=playState.players[0],second=playState.players[1],dx=second.x-first.x,dy=second.y-first.y,distance=Math.hypot(dx,dy),minimum=first.r+second.r;
+ if(distance>0&&distance<minimum){const nx=dx/distance,ny=dy/distance,overlap=(minimum-distance)/2;first.x-=nx*overlap;first.y-=ny*overlap;second.x+=nx*overlap;second.y+=ny*overlap}
+ map.physics.bodies.forEach(body=>{if(body.settings.type!=="d")return;body.linearVelocity[1]=Math.min(520,body.linearVelocity[1]+420*dt);body.position[0]+=body.linearVelocity[0]*dt;body.position[1]+=body.linearVelocity[1]*dt;body.angle+=body.angularVelocity*dt});
+ solvePreviewJoints(dt);draw();playRaf=requestAnimationFrame(playFrame);
+}
+function bindZoomControls(){
+ $("zoomOut").addEventListener("click",()=>zoomAt(viewZoom/1.18,W/2,H/2));$("zoomIn").addEventListener("click",()=>zoomAt(viewZoom*1.18,W/2,H/2));$("zoomReset").addEventListener("click",zoomReset);$("gridSize").addEventListener("change",draw);
+}
 function getCodec(){
  if(!codecPromise){
   codecPromise=import("https://esm.sh/bonk-map@0.1.5?bundle&target=es2022").then(m=>{
