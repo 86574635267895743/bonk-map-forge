@@ -170,8 +170,8 @@ function blankMap(){
 }
 // Bonk map coordinates are centered at (0,0), measured in map units.
 // Screen center is (365,250); positive map Y points upward.
-function toWorld(x,y){return [x-W/2,H/2-y]}
-function toScreen(x,y){return [W/2+x,H/2-y]}
+function toWorld(x,y){return [x-W/2,y-H/2]}
+function toScreen(x,y){return [W/2+x,H/2+y]}
 function bodyScreen(b){return toScreen(b.position[0],b.position[1])}
 function addBody(kind,x,y,w,h,color,opts){
  opts=opts||{};
@@ -296,11 +296,11 @@ function draw(){
   const b=map.physics.bodies[i];if(!b)return;const base=bodyScreen(b);
   b.fixtureIndices.forEach(fi=>{
    const f=map.physics.fixtures[fi],s=f&&map.physics.shapes[f.shapeIndex];if(!f||!s)return;
-   const center=s.center||[0,0],x=base[0]+center[0],y=base[1]-center[1];
-   ctx.save();ctx.translate(x,y);ctx.rotate(-(b.angle+(s.angle||0)));
+   const center=s.center||[0,0],x=base[0]+center[0],y=base[1]+center[1];
+   ctx.save();ctx.translate(x,y);ctx.rotate(b.angle+(s.angle||0));
    ctx.fillStyle=hex(f.color);ctx.strokeStyle=f.death?"#ff526a":"rgba(255,255,255,.38)";ctx.lineWidth=f.death?2.5:1.2;
    if(s.type==="ci"){ctx.beginPath();ctx.arc(0,0,s.radius,0,Math.PI*2);ctx.fill();ctx.stroke()}
-   else if(s.type==="po"){const v=s.vertices||[];if(v.length){ctx.beginPath();v.forEach((q,k)=>{const xx=q[0]*s.scale,yy=-q[1]*s.scale;if(k===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy)});ctx.closePath();ctx.fill();ctx.stroke()}}
+   else if(s.type==="po"){const v=s.vertices||[];if(v.length){ctx.beginPath();v.forEach((q,k)=>{const xx=q[0]*s.scale,yy=q[1]*s.scale;if(k===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy)});ctx.closePath();ctx.fill();ctx.stroke()}}
    else{ctx.fillRect(-s.width/2,-s.height/2,s.width,s.height);ctx.strokeRect(-s.width/2,-s.height/2,s.width,s.height)}
    if(f.death){ctx.strokeStyle="#ff526a";ctx.lineWidth=1.4;ctx.setLineDash([5,4]);ctx.strokeRect(-Math.max(10,s.width?s.width/2:12),-5,s.width||s.radius*2,10)}
    if(i===selected){const z=bodySize(b);ctx.strokeStyle="#fff";ctx.lineWidth=1.6;ctx.setLineDash([4,3]);ctx.strokeRect(-z[0]/2-5,-z[1]/2-5,z[0]+10,z[1]+10)}
@@ -454,7 +454,6 @@ function generate(style,seed){
   pair(295,165,rb(r,65,90),13,highlight,rb(r,-4,4),"High perch");
   ball(245,338,42,"#65e4db",1.85,"Lower bounce pad");
   ball(485,338,42,"#65e4db",1.85,"Lower bounce pad");
-  ball(365,294,46,"#65e4db",1.95,"Central bounce pad");
  }else if(mode==="complex"||mode==="competitive"||mode==="classic"){
   if(archetype===0){
    // Mirrored rising stairs lead into a central contest deck.
@@ -504,7 +503,7 @@ function generate(style,seed){
   const x=[290,365,440][i],y=rb(r,430,462);
   box(x,y,rb(r,42,68),9,"#070a11",0,"Death strip",{death:true});
  }
- const bCount=mode==="bounce"?Math.min(5,2+Math.round(bounceRate/28)):Math.min(3,Math.round(bounceRate/38));
+ const bCount=mode==="bounce"?Math.min(3,Math.round(bounceRate/45)):Math.min(3,Math.round(bounceRate/38));
  for(let i=0;i<bCount;i++){
   const x=mode==="bounce"?[210,290,365,440,520][i]:[280,365,450][i];
   const y=mode==="bounce"?[330,290,255,290,330][i]:rb(r,280,355);
