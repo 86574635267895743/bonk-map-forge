@@ -491,8 +491,7 @@ function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
 }
 function addMapDecorations(r,p,pattern){
  const edge=p[2],accent=p[3],glow=p[4];
- // Keep all decorative fixtures inside one static, no-physics Bonk body. This
- // avoids creating dozens of separate bodies while preserving individual shapes.
+ // One static body holds every visual-only fixture to keep the map lightweight.
  const groupIndex=addBody("box",W/2,H/2,2,2,edge,{name:"Map decoration layer",noPhysics:true,friction:0,restitution:0,density:0});
  const group=map.physics.bodies[groupIndex];
  map.physics.shapes.pop();map.physics.fixtures.pop();group.fixtureIndices=[];
@@ -507,40 +506,36 @@ function addMapDecorations(r,p,pattern){
   });
   group.fixtureIndices.push(fi);
  };
- // Frame stays in the margin; all geometry is exported but does not collide.
+ // Thin frame and edge ornaments leave the fight area open.
  deco(365,18,670,2,edge,0,"Arena top trim");
  deco(365,482,670,2,edge,0,"Arena bottom trim");
  deco(18,250,2,445,edge,0,"Arena left trim");
  deco(712,250,2,445,edge,0,"Arena right trim");
  for(let side=0;side<2;side++){
   const x=side?675:55,dir=side?-1:1;
-  for(let k=0;k<3;k++){
-   const y=80+k*155;
-   deco(x,y,42,2,accent,dir*(8+k*3),"Corner slash");
-   deco(x+dir*12,y+12,26,2,glow,-dir*18,"Corner slash");
-   if(pattern==="dots")deco(x+dir*18,y+34,7,0,glow,0,"Accent dot","circle");
-   else deco(x+dir*18,y+34,11,11,edge,45,"Accent diamond");
+  for(let k=0;k<2;k++){
+   const y=105+k*285;
+   deco(x,y,38,2,accent,dir*(10+k*5),"Corner slash");
+   deco(x+dir*12,y+12,24,2,glow,-dir*18,"Corner slash");
   }
  }
  if(pattern==="dots"){
-  for(let x=250;x<=490;x+=80){deco(x,48,3,0,edge,0,"Top ambient dot","circle");deco(x,452,3,0,edge,0,"Bottom ambient dot","circle")}
+  for(let x=285;x<=445;x+=55){deco(x,48,4,0,glow,0,"Top ambient dot","circle");deco(x,452,4,0,glow,0,"Bottom ambient dot","circle")}
  }else if(pattern==="stripes"){
-  for(let k=0;k<5;k++){deco(260+k*52,54,28,2,edge,32,"Floating stripe");deco(470-k*52,446,28,2,edge,-32,"Floating stripe")}
+  for(let k=0;k<4;k++){deco(300+k*42,54,25,2,accent,32,"Floating stripe");deco(430-k*42,446,25,2,glow,-32,"Floating stripe")}
  }else if(pattern==="chevron"){
-  for(let k=0;k<4;k++){
-   const x=265+k*58;
-   deco(x,58,28,2,accent,28,"Upper chevron");
-   deco(x+18,70,28,2,accent,-28,"Upper chevron");
-   deco(x,442,28,2,accent,-28,"Lower chevron");
-   deco(x+18,430,28,2,accent,28,"Lower chevron");
+  for(let k=0;k<2;k++){
+   const x=315+k*68;
+   deco(x,58,27,2,accent,28,"Upper chevron");deco(x+18,70,27,2,accent,-28,"Upper chevron");
+   deco(x,442,27,2,glow,-28,"Lower chevron");deco(x+18,430,27,2,glow,28,"Lower chevron");
   }
  }else if(pattern==="grid"){
-  for(let k=0;k<4;k++){deco(250+k*78,56,2,24,edge,0,"Grid ornament");deco(250+k*78,444,2,24,edge,0,"Grid ornament")}
+  for(let k=0;k<3;k++){deco(285+k*80,56,2,22,edge,0,"Grid ornament");deco(285+k*80,444,2,22,edge,0,"Grid ornament")}
  }
- // Unique seed-driven glyphs remain along the borders, never across the fight lane.
- for(let k=0;k<4;k++){
-  const x=rb(r,230,500),y=k<2?42:458,w=rb(r,18,38);
-  deco(x,y,w,2,k%2?glow:accent,rb(r,-32,32),"Arena glyph");
+ // Small seeded glyphs stay on the upper and lower margins.
+ for(let k=0;k<2;k++){
+  const x=rb(r,300,430),y=k===0?40:460,w=rb(r,20,38);
+  deco(x,y,w,2,k?glow:accent,rb(r,-32,32),"Arena glyph");
  }
 }
 function generate(style,seed){
