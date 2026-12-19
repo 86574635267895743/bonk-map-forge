@@ -42,16 +42,19 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
 <aside class="left">
  <section class="panel">
   <div class="heading">Competitive generator</div>
-  <div class="template-grid">
-   <button data-preset="duel">Twin Duel<small>Symmetrical arena</small></button>
-   <button data-preset="steps">Staggered<small>Step platforms</small></button>
-   <button data-preset="spleef">Swap Spleef<small>Split floor lane</small></button>
-   <button data-preset="posts">Killing Posts<small>Post obstacles</small></button>
-   <button data-preset="bounce">Bounce Arena<small>Rebound play</small></button>
-   <button data-preset="grid">Onise Style<small>Vertical grid</small></button>
-   <button data-preset="snake">Snake<small>Winding route</small></button>
-   <button data-preset="random">Random Pro<small>Seeded variation</small></button>
+  <div class="field">
+   <label>Generation style</label>
+   <select id="generationStyle">
+    <option value="random">Surprise me — unique each time</option>
+    <option value="classic">Classic Bonk-style arena</option>
+    <option value="bounce">Bounce-focused arena</option>
+    <option value="competitive">Competitive balanced arena</option>
+    <option value="simple">Simple and clean</option>
+    <option value="complex">Complex multi-route arena</option>
+    <option value="spleef">Spleef / split-floor arena</option>
+   </select>
   </div>
+  <p class="muted">Every generation builds a new layout. These are play styles, not copied map templates.</p>
   <div class="field" style="margin-top:11px"><label>Map name</label><input id="mapName" value="Competitive Arena"></div>
   <div class="field"><label>Seed <span id="seedValue" class="value">28471</span></label><div class="two"><input id="seed" type="number" value="28471"><button id="newSeed">Random seed</button></div></div>
   <div class="field"><label>Complexity <span class="value" id="complexValue">55</span></label><input id="complexity" type="range" min="10" max="100" value="55"></div>
@@ -103,8 +106,8 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
    <div class="field"><label>Body B</label><select id="jointB"></select></div>
   </div>
   <div class="two">
-   <div class="field"><label>Joint type</label><select id="jointType"><option value="hinge">Hinge / revolute</option><option value="distance">Distance</option><option value="slider">Linear path</option><option value="spring">Spring</option></select></div>
-   <div class="field"><label>Joint strength</label><input id="jointStrength" type="number" value="0" min="0" step="1"></div>
+   <div class="field"><label>Joint type</label><select id="jointType"><option value="hinge">Rotating</option><option value="distance">Rod</option><option value="slider">Follows Path</option><option value="spring">Springy</option></select></div>
+   <div class="field"><label>Motor / spring force</label><input id="jointStrength" type="number" value="1000" min="0" step="100"></div>
   </div>
   <button id="connect" class="primary">Connect bodies</button>
   <div id="jointList" style="margin-top:7px"></div>
@@ -138,7 +141,6 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
 </aside>
 </main>
 <script>
-
 (function(){
 "use strict";
 const W=730,H=500,$=id=>document.getElementById(id);
@@ -154,10 +156,9 @@ let map,tool="select",selected=-1,selectedSpawn=-1,drag=null,pendingJoint=-1;
 let undoStack=[],redoStack=[],preferredStyle="random",codecPromise=null;
 let bgTheme="midnight",bgPattern="grid";
 const clone=o=>JSON.parse(JSON.stringify(o));
-const setStatus=(s,type)=>{$("status").textContent=s;$("status").className="status"+(type?" "+type:"")};
+const status=(s,type)=>{$("status").textContent=s;$("status").className="status"+(type?" "+type:"")};
 const colorInt=c=>parseInt(c.replace("#",""),16);
-const hex=n=>"#"+(Number(n)>>>0).toString(16).padStart(6,"0").slice(-6);
-const ppm=()=>map.physics.pixelsPerMeter||12;
+const hex=n=>"#"+(Number(n)>>>0).toString(16).padStart(6,"0");
 function blankMap(){
  return {
   version:1,
@@ -167,63 +168,56 @@ function blankMap(){
   metadata:{author:"Map Forge",name:"Competitive Arena",databaseVersion:2,databaseId:-1,authorId:-1,date:"",originalId:0,originalName:"",originalAuthor:"",originalDatabaseVersion:1,contributors:[],published:false,mode:""}
  };
 }
-function newBody(x,y,name,dynamic){
- return {
-  position:[x/ppm(),(H-y)/ppm()],angle:0,linearVelocity:[0,0],angularVelocity:0,
-  constantForce:{x:0,y:0,absolute:true,torque:0},fixtureIndices:[],
-  forceZone:{enabled:false,x:0,y:0,pushPlayers:true,pushPlatforms:true,pushArrows:true,forceType:0,centerForce:0},
-  settings:{type:dynamic?"d":"s",name:name||"Unnamed",friction:0.3,frictionPlayers:false,restitution:0.8,density:0.3,linearDamping:0,angularDamping:0,fixedRotation:false,antiTunneling:false,collisionGroup:1,collidePlayers:true,collideLayerA:true,collideLayerB:true,collideLayerC:true,collideLayerD:true}
- };
-}
-function newFixture(shapeIndex,name,color,options){
- options=options||{};
- return {shapeIndex:shapeIndex,name:name||"Fixture",friction:0.3,frictionPlayers:null,restitution:options.restitution==null?0.2:options.restitution,density:0.3,color:colorInt(color||"#788da8"),death:!!options.death,noPhysics:!!options.noPhysics,noGrapple:false};
-}
+// Bonk map coordinates are centered at (0,0), measured in map units.
+// Screen center is (365,250); positive map Y points upward.
+function toWorld(x,y){return [x-W/2,H/2-y]}
+function toScreen(x,y){return [W/2+x,H/2-y]}
+function bodyScreen(b){return toScreen(b.position[0],b.position[1])}
 function addBody(kind,x,y,w,h,color,opts){
  opts=opts||{};
+ const [wx,wy]=toWorld(x,y);
  let shape;
- if(kind==="circle")shape={type:"ci",radius:(w/2)/ppm(),center:[0,0],shrink:false};
- else if(kind==="poly")shape={type:"po",vertices:opts.vertices||[[-w/(2*ppm()),-h/(2*ppm())],[w/(2*ppm()),-h/(2*ppm())],[w/(2*ppm()),h/(2*ppm())],[-w/(2*ppm()),h/(2*ppm())]],scale:1,angle:0,center:[0,0]};
- else shape={type:"bx",width:w/ppm(),height:h/ppm(),center:[0,0],angle:0,shrink:false};
+ if(kind==="circle")shape={type:"ci",radius:w/2,center:[0,0],shrink:false};
+ else if(kind==="poly")shape={type:"po",vertices:opts.vertices||[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]],scale:1,angle:0,center:[0,0]};
+ else shape={type:"bx",width:w,height:h,center:[0,0],angle:0,shrink:false};
  const si=map.physics.shapes.length;map.physics.shapes.push(shape);
- const fi=map.physics.fixtures.length;map.physics.fixtures.push(newFixture(si,opts.name||kind,color,opts));
- const b=newBody(x,y,opts.name||kind,opts.dynamic);b.angle=(opts.angle||0)*Math.PI/180;b.fixtureIndices=[fi];
- b.settings.restitution=opts.restitution==null?0.8:opts.restitution;
- b.settings.friction=opts.friction==null?0.3:opts.friction;
- b.settings.density=opts.density==null?0.3:opts.density;
- const bi=map.physics.bodies.length;map.physics.bodies.push(b);map.physics.bodyRenderOrder.push(bi);return bi;
+ const rest=opts.restitution==null?0.2:opts.restitution;
+ const fixture={shapeIndex:si,name:opts.name||kind,friction:opts.friction==null?0.3:opts.friction,frictionPlayers:null,restitution:rest,density:opts.density==null?0.3:opts.density,color:colorInt(color||"#788da8"),death:!!opts.death,noPhysics:!!opts.noPhysics,noGrapple:false};
+ const fi=map.physics.fixtures.length;map.physics.fixtures.push(fixture);
+ const body={
+  position:[wx,wy],angle:(opts.angle||0)*Math.PI/180,linearVelocity:[0,0],angularVelocity:0,
+  constantForce:{x:0,y:0,absolute:true,torque:0},fixtureIndices:[fi],
+  forceZone:{enabled:false,x:0,y:0,pushPlayers:true,pushPlatforms:true,pushArrows:true,forceType:0,centerForce:0},
+  settings:{type:opts.dynamic?"d":"s",name:opts.name||kind,friction:fixture.friction,frictionPlayers:false,restitution:rest,density:fixture.density,linearDamping:0,angularDamping:0,fixedRotation:!!opts.fixedRotation,antiTunneling:false,collisionGroup:1,collidePlayers:true,collideLayerA:true,collideLayerB:true,collideLayerC:true,collideLayerD:true}
+ };
+ const bi=map.physics.bodies.length;map.physics.bodies.push(body);map.physics.bodyRenderOrder.push(bi);return bi;
 }
 function addSpawn(x,y,team){
- const s={x:x,y:y,velocityX:0,velocityY:0,priority:5,red:team==="red"||team==="ffa",ffa:team==="ffa",blue:team==="blue"||team==="ffa",green:false,yellow:false,name:team+" spawn"};
+ const [wx,wy]=toWorld(x,y);
+ const s={x:wx,y:wy,velocityX:0,velocityY:0,priority:5,red:team==="red",blue:team==="blue",ffa:true,green:false,yellow:false,name:team==="red"?"Red spawn": "Blue spawn"};
  map.spawns.push(s);return map.spawns.length-1;
 }
-function jointTemplate(type,a,b){
- const props={collideConnected:false,breakForce:0,drawLine:true};
- if(type==="hinge")return {type:"rv",properties:{lowerAngle:0,upperAngle:0,motorMaxTorque:0,motorSpeed:0,enableLimit:false,enableMotor:false,...props},bodyA:a,bodyB:b,anchorA:[0,0]};
- if(type==="distance")return {type:"d",properties:{softness:0,dampingRatio:0,...props},bodyA:a,bodyB:b,anchorA:[0,0],anchorB:[0,0]};
- if(type==="slider")return {type:"lpj",properties:props,bodyA:a,bodyB:b,pathStartX:0,pathStartY:0,pathAngle:0,pathForce:Number($("jointStrength").value)||0,pathLower:0,pathUpper:0,pathLength:0,pathMaxSpeed:0};
- return {type:"lsj",properties:props,bodyA:a,bodyB:b,springStartX:0,springStartY:0,springForce:Number($("jointStrength").value)||0,springLength:0};
-}
-function snapshot(){
- undoStack.push(clone(map));if(undoStack.length>45)undoStack.shift();redoStack=[];historyButtons();
-}
+function snapshot(){undoStack.push(clone(map));if(undoStack.length>45)undoStack.shift();redoStack=[];historyButtons()}
 function historyButtons(){$("undo").disabled=!undoStack.length;$("redo").disabled=!redoStack.length}
-function bodyPos(b){return [b.position[0]*ppm(),H-b.position[1]*ppm()]}
-function shapeForBody(b){const f=map.physics.fixtures[b.fixtureIndices[0]];return f?map.physics.shapes[f.shapeIndex]:null}
+function rngFor(seed){let s=(Number(seed)>>>0)||1;return()=>{s+=0x6D2B79F5;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
+function rb(r,a,b){return a+r()*(b-a)}
+function bodyShape(b){const f=map.physics.fixtures[b.fixtureIndices[0]];return f&&map.physics.shapes[f.shapeIndex]}
 function bodySize(b){
- const s=shapeForBody(b);if(!s)return [20,20];
- if(s.type==="ci")return [s.radius*2*ppm(),s.radius*2*ppm()];
- if(s.type==="po"){
-  const xs=s.vertices.map(v=>v[0]),ys=s.vertices.map(v=>v[1]);
-  return [(Math.max(...xs)-Math.min(...xs))*s.scale*ppm(),(Math.max(...ys)-Math.min(...ys))*s.scale*ppm()];
- }
- return [s.width*ppm(),s.height*ppm()];
+ const s=bodyShape(b);if(!s)return[20,20];
+ if(s.type==="ci")return[s.radius*2,s.radius*2];
+ if(s.type==="po"){const xs=s.vertices.map(v=>v[0]),ys=s.vertices.map(v=>v[1]);return[(Math.max(...xs)-Math.min(...xs))*s.scale,(Math.max(...ys)-Math.min(...ys))*s.scale]}
+ return[s.width,s.height];
+}
+function refreshStats(){
+ $("bodies").textContent=map.physics.bodies.length;$("fixtures").textContent=map.physics.fixtures.length;
+ $("joints").textContent=map.physics.joints.length;$("spawns").textContent=map.spawns.length;
+ $("toolName").textContent=tool[0].toUpperCase()+tool.slice(1);
+ refreshJointUI();historyButtons();
 }
 function drawBackground(){
- const p=palettes[bgTheme]||palettes.midnight;
- const grad=ctx.createLinearGradient(0,0,W,H);grad.addColorStop(0,p[0]);grad.addColorStop(1,p[1]);
- ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
- ctx.save();ctx.strokeStyle=p[2];ctx.fillStyle=p[2];ctx.globalAlpha=0.34;ctx.lineWidth=1;
+ const p=palettes[bgTheme]||palettes.midnight,grad=ctx.createLinearGradient(0,0,W,H);
+ grad.addColorStop(0,p[0]);grad.addColorStop(1,p[1]);ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+ ctx.save();ctx.strokeStyle=p[2];ctx.fillStyle=p[2];ctx.globalAlpha=.34;ctx.lineWidth=1;
  if(bgPattern==="grid"){
   for(let x=0;x<=W;x+=36){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
   for(let y=0;y<=H;y+=36){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
@@ -235,375 +229,407 @@ function drawBackground(){
   for(let y=30;y<H;y+=44)for(let x=-30;x<W;x+=64){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+18,y+16);ctx.lineTo(x+36,y);ctx.stroke()}
  }
  ctx.restore();
- // Frame and spawn-side accents are visual only, never physics bodies.
- ctx.save();ctx.strokeStyle=p[3];ctx.globalAlpha=.6;ctx.lineWidth=2;ctx.strokeRect(10,10,W-20,H-20);
- ctx.globalAlpha=.12;ctx.fillStyle=p[4];ctx.fillRect(14,H-80,125,66);ctx.fillRect(W-139,H-80,125,66);ctx.restore();
+ ctx.save();ctx.strokeStyle=p[3];ctx.globalAlpha=.58;ctx.lineWidth=2;ctx.strokeRect(10,10,W-20,H-20);ctx.globalAlpha=.11;ctx.fillStyle=p[4];ctx.fillRect(14,H-76,124,62);ctx.fillRect(W-138,H-76,124,62);ctx.restore();
+}
+function worldLocal(body,local){
+ const a=body.angle||0,c=Math.cos(a),s=Math.sin(a);
+ return [body.position[0]+local[0]*c-local[1]*s,body.position[1]+local[0]*s+local[1]*c];
+}
+function screenPoint(world){return [W/2+world[0],H/2-world[1]]}
+function drawPin(x,y){
+ const p=screenPoint([x,y]);ctx.save();ctx.translate(p[0],p[1]);
+ ctx.fillStyle="#131926";ctx.strokeStyle="rgba(255,255,255,.8)";ctx.lineWidth=1.5;
+ ctx.beginPath();ctx.arc(0,0,5.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.fillStyle="#e8edf7";ctx.beginPath();ctx.arc(0,0,2,0,Math.PI*2);ctx.fill();ctx.restore();
+}
+function drawJoint(j){
+ const a=map.physics.bodies[j.bodyA];if(!a)return;
+ const pa=bodyScreen(a);
+ ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+ if(j.type==="rv"){
+  const anchor=worldLocal(a,j.anchorA||[0,0]),p=screenPoint(anchor);
+  ctx.strokeStyle="#fff0c2";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(pa[0],pa[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();
+  ctx.strokeStyle="#ffcf75";ctx.fillStyle="#222334";ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(p[0],p[1],7,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(p[0],p[1],2.2,0,Math.PI*2);ctx.fillStyle="#ffcf75";ctx.fill();
+ }else if(j.type==="d"){
+  const wa=worldLocal(a,j.anchorA||[0,0]);let wb;
+  if(j.bodyB==null||j.bodyB===-1)wb=j.anchorB||[0,0];
+  else{const b=map.physics.bodies[j.bodyB];if(!b){ctx.restore();return}wb=worldLocal(b,j.anchorB||[0,0])}
+  const p1=screenPoint(wa),p2=screenPoint(wb);
+  ctx.strokeStyle="#d9e2f1";ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();
+  ctx.strokeStyle="#71849e";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();
+  [p1,p2].forEach(p=>{ctx.fillStyle="#172235";ctx.strokeStyle="#dce6f2";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fill();ctx.stroke()});
+ }else if(j.type==="lpj"){
+  const start=[j.pathStartX||0,j.pathStartY||0],angle=j.pathAngle||0,len=Math.max(15,j.pathLength||85);
+  const dx=Math.cos(angle)*len,dy=Math.sin(angle)*len;
+  const p1=screenPoint([start[0]-dx,start[1]-dy]),p2=screenPoint([start[0]+dx,start[1]+dy]);
+  ctx.strokeStyle="#7f96b2";ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();
+  ctx.strokeStyle="#e5edf7";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();
+  [p1,p2].forEach(p=>{ctx.strokeStyle="#9eafc5";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p[0]-dy/len*7,p[1]-dx/len*7);ctx.lineTo(p[0]+dy/len*7,p[1]+dx/len*7);ctx.stroke()});
+  ctx.fillStyle="#26334a";ctx.strokeStyle="#d9e7f8";ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(pa[0]-9,pa[1]-7,18,14,3);ctx.fill();ctx.stroke();
+ }else if(j.type==="lsj"){
+  const start=[j.springStartX||0,j.springStartY||0],end=screenPoint(start);
+  const midA=pa,midB=end,dx=midB[0]-midA[0],dy=midB[1]-midA[1],length=Math.max(1,Math.hypot(dx,dy));
+  const nx=-dy/length,ny=dx/length,steps=14,amp=7;
+  ctx.strokeStyle="#f2b7ff";ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(midA[0],midA[1]);
+  for(let i=1;i<steps;i++){const t=i/steps,off=(i%2?amp:-amp);ctx.lineTo(midA[0]+dx*t+nx*off,midA[1]+dy*t+ny*off)}
+  ctx.lineTo(midB[0],midB[1]);ctx.stroke();
+  [midA,midB].forEach(p=>{ctx.fillStyle="#392847";ctx.strokeStyle="#f2b7ff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(p[0],p[1],4,0,Math.PI*2);ctx.fill();ctx.stroke()});
+ }
+ ctx.restore();
+}
+function drawSpawn(s,i){
+ const p=screenPoint([s.x,s.y]);ctx.save();ctx.translate(p[0],p[1]);ctx.rotate(-Math.PI/4);
+ // Bonk-style spawn marker: a small outlined capsule with red/blue diagonal bands.
+ ctx.fillStyle="#17202c";ctx.strokeStyle="#e7edf7";ctx.lineWidth=1.1;
+ ctx.beginPath();ctx.roundRect(-10,-5,20,10,4);ctx.fill();ctx.stroke();
+ ctx.save();ctx.beginPath();ctx.roundRect(-8,-3,16,6,2);ctx.clip();
+ ctx.fillStyle=s.red?"#f34f64":"#3c8de8";ctx.fillRect(-8,-3,8,6);
+ ctx.fillStyle=s.blue?"#37d2c7":"#e2a94f";ctx.fillRect(0,-3,8,6);
+ ctx.restore();
+ ctx.restore();
 }
 function draw(){
  ctx.clearRect(0,0,W,H);drawBackground();
  const order=map.physics.bodyRenderOrder.length?map.physics.bodyRenderOrder:map.physics.bodies.map((_,i)=>i);
  order.forEach(i=>{
-  const b=map.physics.bodies[i];if(!b)return;
+  const b=map.physics.bodies[i];if(!b)return;const base=bodyScreen(b);
   b.fixtureIndices.forEach(fi=>{
    const f=map.physics.fixtures[fi],s=f&&map.physics.shapes[f.shapeIndex];if(!f||!s)return;
-   const p=bodyPos(b),c=s.center||[0,0],x=p[0]+c[0]*ppm(),y=p[1]-c[1]*ppm();
+   const center=s.center||[0,0],x=base[0]+center[0],y=base[1]-center[1];
    ctx.save();ctx.translate(x,y);ctx.rotate(-(b.angle+(s.angle||0)));
-   ctx.fillStyle=hex(f.color);ctx.strokeStyle=f.death?"#ff4d67":"rgba(255,255,255,.34)";ctx.lineWidth=f.death?2:1.2;
-   if(s.type==="ci"){ctx.beginPath();ctx.arc(0,0,s.radius*ppm(),0,Math.PI*2);ctx.fill();ctx.stroke()}
-   else if(s.type==="po"){
-    const vs=s.vertices||[];if(vs.length){ctx.beginPath();vs.forEach((v,k)=>{const xx=v[0]*s.scale*ppm(),yy=-v[1]*s.scale*ppm();if(k===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy)});ctx.closePath();ctx.fill();ctx.stroke()}
-   }else{const w=s.width*ppm(),h=s.height*ppm();ctx.fillRect(-w/2,-h/2,w,h);ctx.strokeRect(-w/2,-h/2,w,h)}
-   if(f.death){ctx.strokeStyle="#ff4d67";ctx.setLineDash([5,4]);ctx.strokeRect(-Math.max(12,s.type==="bx"?s.width*ppm()/2:12),-6,(s.width||s.radius*2)*ppm(),12)}
-   if(i===selected){const z=bodySize(b);ctx.setLineDash([4,3]);ctx.lineWidth=1.5;ctx.strokeStyle="#fff";ctx.strokeRect(-z[0]/2-5,-z[1]/2-5,z[0]+10,z[1]+10)}
+   ctx.fillStyle=hex(f.color);ctx.strokeStyle=f.death?"#ff526a":"rgba(255,255,255,.38)";ctx.lineWidth=f.death?2.5:1.2;
+   if(s.type==="ci"){ctx.beginPath();ctx.arc(0,0,s.radius,0,Math.PI*2);ctx.fill();ctx.stroke()}
+   else if(s.type==="po"){const v=s.vertices||[];if(v.length){ctx.beginPath();v.forEach((q,k)=>{const xx=q[0]*s.scale,yy=-q[1]*s.scale;if(k===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy)});ctx.closePath();ctx.fill();ctx.stroke()}}
+   else{ctx.fillRect(-s.width/2,-s.height/2,s.width,s.height);ctx.strokeRect(-s.width/2,-s.height/2,s.width,s.height)}
+   if(f.death){ctx.strokeStyle="#ff526a";ctx.lineWidth=1.4;ctx.setLineDash([5,4]);ctx.strokeRect(-Math.max(10,s.width?s.width/2:12),-5,s.width||s.radius*2,10)}
+   if(i===selected){const z=bodySize(b);ctx.strokeStyle="#fff";ctx.lineWidth=1.6;ctx.setLineDash([4,3]);ctx.strokeRect(-z[0]/2-5,-z[1]/2-5,z[0]+10,z[1]+10)}
    ctx.restore();
   });
  });
- ctx.save();ctx.setLineDash([5,4]);ctx.lineWidth=2;ctx.strokeStyle="rgba(67,223,207,.9)";
- map.physics.joints.forEach(j=>{const a=map.physics.bodies[j.bodyA],b=map.physics.bodies[j.bodyB];if(!a||!b)return;const p=bodyPos(a),q=bodyPos(b);ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);ctx.stroke()});
- ctx.restore();
- map.spawns.forEach((s,i)=>{ctx.save();ctx.beginPath();ctx.arc(s.x,s.y,9,0,Math.PI*2);ctx.fillStyle=s.red?"#ff667f":s.blue?"#58aaff":s.green?"#61db9b":"#b99aff";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();if(i===selectedSpawn){ctx.beginPath();ctx.arc(s.x,s.y,16,0,Math.PI*2);ctx.stroke()}ctx.fillStyle="#fff";ctx.font="bold 10px Arial";ctx.fillText(String(i+1),s.x+12,s.y+4);ctx.restore()});
- ctx.strokeStyle="rgba(220,235,255,.08)";ctx.lineWidth=1;
+ map.physics.joints.forEach(drawJoint);
+ map.spawns.forEach(drawSpawn);
+ ctx.strokeStyle="rgba(220,235,255,.075)";ctx.lineWidth=1;
  for(let x=0;x<=W;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
  for(let y=0;y<=H;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
 }
 function refreshStats(){
  $("bodies").textContent=map.physics.bodies.length;$("fixtures").textContent=map.physics.fixtures.length;
  $("joints").textContent=map.physics.joints.length;$("spawns").textContent=map.spawns.length;
- $("toolName").textContent=tool.charAt(0).toUpperCase()+tool.slice(1);
- refreshJointUI();historyButtons();
+ $("toolName").textContent=tool[0].toUpperCase()+tool.slice(1);refreshJointUI();historyButtons();
 }
-function render(){
- draw();refreshStats();showInspector();
- try{localStorage.setItem("bonkMapForgeProject",JSON.stringify(map))}catch(e){}
-}
+function render(){draw();refreshStats();showInspector();try{localStorage.setItem("bonkMapForgeProjectV2",JSON.stringify(map))}catch(e){}}
 function field(parent,label,id,value,type){
- const wrap=document.createElement("div");wrap.className="field";
- const l=document.createElement("label");l.textContent=label;
- const input=document.createElement("input");input.id=id;input.type=type||"text";input.value=value==null?"":value;
- wrap.append(l,input);parent.append(wrap);return input;
+ const wrap=document.createElement("div");wrap.className="field";const l=document.createElement("label");l.textContent=label;
+ const input=document.createElement("input");input.id=id;input.type=type||"text";input.value=value==null?"":value;wrap.append(l,input);parent.append(wrap);return input;
 }
-function checkField(parent,label,id,value){
- const row=document.createElement("div");row.className="checkrow";
- const span=document.createElement("span");span.textContent=label;
- const input=document.createElement("input");input.type="checkbox";input.id=id;input.checked=!!value;
- row.append(span,input);parent.append(row);return input;
-}
+function checkField(parent,label,id,value){const row=document.createElement("div");row.className="checkrow";const span=document.createElement("span");span.textContent=label;const input=document.createElement("input");input.type="checkbox";input.id=id;input.checked=!!value;row.append(span,input);parent.append(row);return input}
 function selectedObject(){
  const b=map.physics.bodies[selected];if(!b||!b.fixtureIndices.length)return null;
- const fi=b.fixtureIndices[0],f=map.physics.fixtures[fi];if(!f)return null;
- return {b:b,fi:fi,f:f,s:map.physics.shapes[f.shapeIndex]};
+ const fi=b.fixtureIndices[0],f=map.physics.fixtures[fi];if(!f)return null;return{b,fi,f,s:map.physics.shapes[f.shapeIndex]};
 }
 function showInspector(){
- const el=$("inspector");el.innerHTML="";
- const v=selectedObject();
+ const el=$("inspector");el.innerHTML="";const v=selectedObject();
  if(v){
-  const p=bodyPos(v.b),z=bodySize(v.b),name=field(el,"Object name","objName",v.b.settings.name);
-  const xy=document.createElement("div");xy.className="two";el.append(xy);
-  field(xy,"X","objX",p[0].toFixed(1),"number");field(xy,"Y","objY",p[1].toFixed(1),"number");
-  const wh=document.createElement("div");wh.className="two";el.append(wh);
-  field(wh,"Width","objW",z[0].toFixed(1),"number");field(wh,"Height","objH",z[1].toFixed(1),"number");
-  field(el,"Rotation","objAngle",(v.b.angle*180/Math.PI).toFixed(1),"number");
-  field(el,"Color","objColor",hex(v.f.color),"color");
-  field(el,"Bounciness","objBounce",v.f.restitution,"number");
-  const death=checkField(el,"Lethal / death","objDeath",v.f.death);
-  const noPhysics=checkField(el,"Non-colliding","objNoPhysics",v.f.noPhysics);
-  const dynamic=checkField(el,"Dynamic body","objDynamic",v.b.settings.type==="d");
+  const p=bodyScreen(v.b),z=bodySize(v.b),name=field(el,"Object name","objName",v.b.settings.name);
+  const xy=document.createElement("div");xy.className="two";el.append(xy);field(xy,"X","objX",p[0].toFixed(1),"number");field(xy,"Y","objY",p[1].toFixed(1),"number");
+  const wh=document.createElement("div");wh.className="two";el.append(wh);field(wh,"Width","objW",z[0].toFixed(1),"number");field(wh,"Height","objH",z[1].toFixed(1),"number");
+  field(el,"Rotation","objAngle",(v.b.angle*180/Math.PI).toFixed(1),"number");field(el,"Color","objColor",hex(v.f.color),"color");field(el,"Bounciness","objBounce",v.f.restitution,"number");
+  const death=checkField(el,"Death / lethal","objDeath",v.f.death),np=checkField(el,"No physics","objNoPhysics",v.f.noPhysics),dyn=checkField(el,"Dynamic body","objDynamic",v.b.settings.type==="d");
   const apply=document.createElement("button");apply.className="primary";apply.textContent="Apply object changes";apply.style.width="100%";
-  apply.onclick=()=>{
-   snapshot();v.b.settings.name=name.value;v.f.name=name.value;
-   v.b.position=[Number($("objX").value)/ppm(),(H-Number($("objY").value))/ppm()];
-   if(v.s.type==="ci")v.s.radius=Math.max(2,Number($("objW").value))/(2*ppm());
-   else if(v.s.type==="bx"){v.s.width=Math.max(2,Number($("objW").value))/ppm();v.s.height=Math.max(2,Number($("objH").value))/ppm()}
-   else if(v.s.type==="po"){
-    const w=Math.max(2,Number($("objW").value))/ppm(),h=Math.max(2,Number($("objH").value))/ppm();
-    v.s.vertices=[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]];
-   }
-   v.b.angle=Number($("objAngle").value)*Math.PI/180;v.f.color=colorInt($("objColor").value);
-   v.f.restitution=Number($("objBounce").value);v.b.settings.restitution=v.f.restitution;
-   v.f.death=death.checked;v.f.noPhysics=noPhysics.checked;v.b.settings.type=dynamic.checked?"d":"s";
-   render();setStatus("Object updated.","good");
-  };el.append(apply);
-  const del=document.createElement("button");del.textContent="Delete object";del.style.width="100%";del.style.marginTop="6px";
-  del.onclick=()=>{snapshot();removeBody(selected);render()};el.append(del);
+  apply.onclick=()=>{snapshot();v.b.settings.name=name.value;v.f.name=name.value;const w=Number($("objX").value),h=Number($("objY").value);v.b.position=toWorld(w,h);
+   if(v.s.type==="ci")v.s.radius=Math.max(2,Number($("objW").value))/2;
+   else if(v.s.type==="bx"){v.s.width=Math.max(2,Number($("objW").value));v.s.height=Math.max(2,Number($("objH").value))}
+   else if(v.s.type==="po"){const ww=Math.max(2,Number($("objW").value))/2,hh=Math.max(2,Number($("objH").value))/2;v.s.vertices=[[-ww,-hh],[ww,-hh],[ww,hh],[-ww,hh]]}
+   v.b.angle=Number($("objAngle").value)*Math.PI/180;v.f.color=colorInt($("objColor").value);v.f.restitution=Number($("objBounce").value);v.b.settings.restitution=v.f.restitution;v.f.death=death.checked;v.f.noPhysics=np.checked;v.b.settings.type=dyn.checked?"d":"s";render();status("Object updated.","good")};
+  el.append(apply);const del=document.createElement("button");del.textContent="Delete object";del.style.width="100%";del.style.marginTop="6px";del.onclick=()=>{snapshot();removeBody(selected);render()};el.append(del);
  }else if(selectedSpawn>=0&&map.spawns[selectedSpawn]){
-  const s=map.spawns[selectedSpawn];
-  field(el,"Spawn name","spawnName",s.name);
-  const xy=document.createElement("div");xy.className="two";el.append(xy);
-  field(xy,"X","spawnX",s.x,"number");field(xy,"Y","spawnY",s.y,"number");
-  const apply=document.createElement("button");apply.className="primary";apply.textContent="Apply spawn changes";apply.style.width="100%";
-  apply.onclick=()=>{snapshot();s.name=$("spawnName").value;s.x=Number($("spawnX").value);s.y=Number($("spawnY").value);render()};el.append(apply);
-  const del=document.createElement("button");del.textContent="Delete spawn";del.style.width="100%";del.style.marginTop="6px";
-  del.onclick=()=>{snapshot();map.spawns.splice(selectedSpawn,1);selectedSpawn=-1;render()};el.append(del);
- }else{
-  const p=document.createElement("div");p.className="inspector-empty";p.textContent="Select an object on the map to edit its position, size, rotation, color, or physics.";el.append(p);
- }
+  const s=map.spawns[selectedSpawn];field(el,"Spawn name","spawnName",s.name);
+  const xy=document.createElement("div");xy.className="two";el.append(xy);field(xy,"X","spawnX",screenPoint([s.x,s.y])[0],"number");field(xy,"Y","spawnY",screenPoint([s.x,s.y])[1],"number");
+  const apply=document.createElement("button");apply.className="primary";apply.textContent="Apply spawn changes";apply.style.width="100%";apply.onclick=()=>{snapshot();s.name=$("spawnName").value;[s.x,s.y]=toWorld(Number($("spawnX").value),Number($("spawnY").value));render()};el.append(apply);
+  const del=document.createElement("button");del.textContent="Delete spawn";del.style.width="100%";del.style.marginTop="6px";del.onclick=()=>{snapshot();map.spawns.splice(selectedSpawn,1);selectedSpawn=-1;render()};el.append(del);
+ }else{const p=document.createElement("div");p.className="inspector-empty";p.textContent="Select a platform, spawn, or other object to edit its actual Bonk map properties.";el.append(p)}
 }
 function refreshJointUI(){
- const opts=map.physics.bodies.map((b,i)=>'<option value="'+i+'">'+i+": "+String(b.settings.name||"Body "+i).replace(/[&<>"]/g,"")+"</option>").join("");
+ const opts='<option value="-1">Ground / none</option>'+map.physics.bodies.map((b,i)=>'<option value="'+i+'">'+i+": "+String(b.settings.name||"Body "+i).replace(/[&<>"]/g,"")+"</option>").join("");
  $("jointA").innerHTML=opts;$("jointB").innerHTML=opts;
- $("jointList").innerHTML=map.physics.joints.map((j,i)=>'<div class="joint-row"><span>'+i+": "+j.type+" ("+j.bodyA+" ↔ "+j.bodyB+")</span><button data-joint-delete=\""+i+"\">×</button></div>").join("")||'<div class="muted">No joints added yet.</div>';
+ $("jointList").innerHTML=map.physics.joints.map((j,i)=>'<div class="joint-row"><span>'+i+": "+({rv:"Rotating",d:"Rod",lpj:"Follows Path",lsj:"Springy"}[j.type]||j.type)+" · "+j.bodyA+" ↔ "+j.bodyB+'</span><button data-joint-delete="'+i+'">×</button></div>').join("")||'<div class="muted">No joints added yet.</div>';
  document.querySelectorAll("[data-joint-delete]").forEach(b=>b.onclick=()=>{snapshot();map.physics.joints.splice(Number(b.dataset.jointDelete),1);render()});
 }
-function removeBody(index){
- const body=map.physics.bodies[index];if(!body)return;
- const gone=new Set(body.fixtureIndices);
- map.physics.bodies.splice(index,1);
- const oldFixtures=map.physics.fixtures,newFixtures=[],fixtureMap=new Map();
- oldFixtures.forEach((f,i)=>{if(!gone.has(i)){fixtureMap.set(i,newFixtures.length);newFixtures.push(f)}});
- map.physics.fixtures=newFixtures;
- map.physics.bodies.forEach(b=>b.fixtureIndices=b.fixtureIndices.filter(i=>fixtureMap.has(i)).map(i=>fixtureMap.get(i)));
- map.physics.bodyRenderOrder=map.physics.bodyRenderOrder.filter(i=>i!==index).map(i=>i>index?i-1:i);
- map.physics.joints=map.physics.joints.filter(j=>j.bodyA!==index&&j.bodyB!==index);
- map.physics.joints.forEach(j=>{if(j.bodyA>index)j.bodyA--;if(j.bodyB>index)j.bodyB--});
+function localAnchor(body,world){
+ const dx=world[0]-body.position[0],dy=world[1]-body.position[1],a=body.angle||0,c=Math.cos(a),s=Math.sin(a);
+ return [dx*c+dy*s,-dx*s+dy*c];
+}
+function makeJoint(type,aIndex,bIndex){
+ const a=map.physics.bodies[aIndex],b=bIndex>=0?map.physics.bodies[bIndex]:null;
+ const mid=b?[(a.position[0]+b.position[0])/2,(a.position[1]+b.position[1])/2]:[a.position[0],a.position[1]];
+ const strength=Math.max(0,Number($("jointStrength").value)||1000);
+ if(type==="hinge"){
+  return {type:"rv",properties:{lowerAngle:0,upperAngle:0,motorMaxTorque:0,motorSpeed:0,enableLimit:false,enableMotor:false,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:localAnchor(a,mid)};
+ }
+ if(type==="distance"){
+  return {type:"d",properties:{softness:0,dampingRatio:0,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:localAnchor(a,mid),anchorB:b?localAnchor(b,mid):mid};
+ }
+ if(type==="slider"){
+  return {type:"lpj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:-1,pathStartX:a.position[0],pathStartY:a.position[1],pathAngle:0,pathForce:strength,pathLower:-85,pathUpper:85,pathLength:85,pathMaxSpeed:120};
+ }
+ return {type:"lsj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,springStartX:mid[0],springStartY:mid[1],springForce:strength,springLength:b?Math.hypot(a.position[0]-b.position[0],a.position[1]-b.position[1]):85};
+}
+function removeBody(i){
+ const body=map.physics.bodies[i];if(!body)return;const removed=new Set(body.fixtureIndices);
+ map.physics.bodies.splice(i,1);const old=map.physics.fixtures,next=[],fMap=new Map();
+ old.forEach((f,j)=>{if(!removed.has(j)){fMap.set(j,next.length);next.push(f)}});
+ map.physics.fixtures=next;
+ map.physics.bodies.forEach(b=>b.fixtureIndices=b.fixtureIndices.filter(j=>fMap.has(j)).map(j=>fMap.get(j)));
+ map.physics.bodyRenderOrder=map.physics.bodyRenderOrder.filter(j=>j!==i).map(j=>j>i?j-1:j);
+ map.physics.joints=map.physics.joints.filter(j=>j.bodyA!==i&&j.bodyB!==i);
+ map.physics.joints.forEach(j=>{if(j.bodyA>i)j.bodyA--;if(j.bodyB>i)j.bodyB--});
  selected=-1;
 }
-function hitBody(x,y){
- for(let i=map.physics.bodies.length-1;i>=0;i--){
-  const b=map.physics.bodies[i],f=map.physics.fixtures[b.fixtureIndices[0]];if(!f||f.noPhysics)continue;
-  const p=bodyPos(b),z=bodySize(b);if(Math.abs(x-p[0])<z[0]/2+8&&Math.abs(y-p[1])<z[1]/2+8)return i;
- }return -1;
-}
-function hitSpawn(x,y){for(let i=map.spawns.length-1;i>=0;i--)if(Math.hypot(map.spawns[i].x-x,map.spawns[i].y-y)<17)return i;return -1}
-function canvasXY(e){const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
-function placeTool(x,y){
+function hitBody(x,y){for(let i=map.physics.bodies.length-1;i>=0;i--){const b=map.physics.bodies[i],f=map.physics.fixtures[b.fixtureIndices[0]];if(!f||f.noPhysics)continue;const p=bodyScreen(b),z=bodySize(b);if(Math.abs(x-p[0])<z[0]/2+8&&Math.abs(y-p[1])<z[1]/2+8)return i}return -1}
+function hitSpawn(x,y){for(let i=map.spawns.length-1;i>=0;i--){const p=screenPoint([map.spawns[i].x,map.spawns[i].y]);if(Math.hypot(p[0]-x,p[1]-y)<14)return i}return -1}
+function canvasXY(e){const r=canvas.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+function randomToolObject(x,y){
  let i=-1;
- if(tool==="platform")i=addBody("box",x,y,randomBetween(95,155),randomBetween(12,19),"#7e93ad",{name:"Platform"});
- else if(tool==="wall")i=addBody("box",x,y,randomBetween(13,22),randomBetween(105,165),"#7187a5",{name:"Wall"});
- else if(tool==="circle")i=addBody("circle",x,y,randomBetween(34,58),0,"#9b83f0",{name:"Circle"});
- else if(tool==="poly")i=addBody("poly",x,y,randomBetween(40,75),randomBetween(35,65),"#ad8bf3",{name:"Polygon"});
- else if(tool==="hazard")i=addBody("box",x,y,randomBetween(80,125),12,"#080b12",{name:"Death strip",death:true});
- else if(tool==="bounce")i=addBody("circle",x,y,randomBetween(38,54),0,"#43dfcf",{name:"Bouncer",restitution:1.9});
- else if(tool==="dynamic")i=addBody("box",x,y,randomBetween(85,125),16,"#cba168",{name:"Dynamic platform",dynamic:true});
- else if(tool==="spawn"){selectedSpawn=addSpawn(x,y,"ffa");selected=-1;return}
+ if(tool==="platform")i=addBody("box",x,y,rb(Math.random,95,150),16,"#7f94af",{name:"Platform"});
+ else if(tool==="wall")i=addBody("box",x,y,18,rb(Math.random,105,165),"#7187a5",{name:"Wall"});
+ else if(tool==="circle")i=addBody("circle",x,y,48,0,"#9b83f0",{name:"Circle"});
+ else if(tool==="poly")i=addBody("poly",x,y,65,55,"#ad8bf3",{name:"Polygon"});
+ else if(tool==="hazard")i=addBody("box",x,y,100,12,"#080b12",{name:"Death platform",death:true});
+ else if(tool==="bounce")i=addBody("circle",x,y,44,0,"#43dfcf",{name:"Bouncer",restitution:1.75});
+ else if(tool==="dynamic")i=addBody("box",x,y,105,16,"#cba168",{name:"Dynamic platform",dynamic:true});
+ else if(tool==="spawn"){selectedSpawn=addSpawn(x,y,"red");selected=-1;return}
  selected=i;selectedSpawn=-1;
 }
-let seedRng=Math.random;
-function randomBetween(a,b){return a+Math.random()*(b-a)}
-function makeRng(seed){let s=(Number(seed)>>>0)||1;return function(){s+=0x6D2B79F5;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296}}
-function genRandomBetween(r,a,b){return a+r()*(b-a)}
-function generate(layout,seed){
- snapshot();
- const r=makeRng(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
- map=blankMap();map.metadata.name=$("mapName").value||"Competitive Arena";map.metadata.author="Map Forge";map.settings.gridSize=Number($("gridSize").value)||25;
- const pal=palettes[$("theme").value]||palettes.midnight,solid=pal[3],bright=pal[4],dark="#3c465c";
- const box=(x,y,w,h,color,angle,name)=>addBody("box",x,y,w,h,color,{angle:angle||0,name:name||"Platform"});
- const circle=(x,y,d,color,rest,name)=>addBody("circle",x,y,d,d,color,{restitution:rest==null?.2:rest,name:name||"Circle"});
- // Paired parts use a shared design motif but controlled offsets create fresh layouts.
- function pair(x,y,w,h,color,angle,name){
-  box(x,y,w,h,color,angle,name);
-  const drift=(100-sym)/100;
-  const dx=genRandomBetween(r,-34,34)*drift,dy=genRandomBetween(r,-28,28)*drift;
-  box(W-x+dx,y+dy,w*genRandomBetween(r,.88,1.12),h,color,-angle,name);
- }
- const n=Math.max(3,Math.round(3+complex/13));
- const baseStyle=layout==="random"?Math.floor(r()*7):({duel:Math.floor(r()*4),steps:0,spleef:1,posts:2,bounce:3,grid:4,snake:5,ring:6}[layout]??Math.floor(r()*7));
- const styleNames=["stair-step","island-chain","post-and-bridge","bounce-circuit","vertical-scaffold","angled-crossing","ring-platform"];
- // Always provide two safe spawn ledges and fair starting positions.
- pair(112,426,152,17,solid,0,"Spawn ledge");
- addSpawn(112,397,"red");addSpawn(618,397,"blue");
- // Lower play floor varies between connected and split arrangements.
- if(r()<.62)box(365,487,genRandomBetween(r,320,570),14,dark,0,"Lower center platform");
- else {box(155,474,190,16,dark,0,"Lower left platform");box(575,474,190,16,dark,0,"Lower right platform")}
- if(baseStyle===0){
-  let y=390;
-  for(let i=0;i<n;i++){y-=genRandomBetween(r,24,48);pair(155+i*genRandomBetween(r,15,24),y,genRandomBetween(r,76,132),genRandomBetween(r,12,18),i%2?solid:bright,genRandomBetween(r,-8,8),"Stair platform")}
-  pair(300,215,genRandomBetween(r,100,145),14,solid,genRandomBetween(r,-5,5),"High bridge");
- }else if(baseStyle===1){
-  for(let i=0;i<n+1;i++){const x=125+ i*genRandomBetween(r,15,23),y=genRandomBetween(r,230,390);pair(x,y,genRandomBetween(r,72,135),genRandomBetween(r,12,18),i%2?bright:solid,genRandomBetween(r,-10,10),"Island platform")}
-  box(365,genRandomBetween(r,245,320),genRandomBetween(r,85,130),14,bright,genRandomBetween(r,-5,5),"Central island");
- }else if(baseStyle===2){
-  for(let i=0;i<n;i++){const x=130+i*genRandomBetween(r,13,20),top=genRandomBetween(r,205,280),height=genRandomBetween(r,105,190);pair(x,top+height/2,genRandomBetween(r,12,21),height,dark,0,"Pillar")}
-  pair(220,genRandomBetween(r,275,325),genRandomBetween(r,90,135),13,bright,genRandomBetween(r,-4,4),"Pillar bridge");
-  box(365,genRandomBetween(r,185,230),genRandomBetween(r,90,145),13,solid,0,"Upper bridge");
- }else if(baseStyle===3){
-  for(let i=0;i<n;i++){const x=145+i*genRandomBetween(r,12,18),y=genRandomBetween(r,260,380);pair(x,y,genRandomBetween(r,65,112),14,solid,genRandomBetween(r,-8,8),"Bounce route")}
-  circle(365,genRandomBetween(r,310,365),genRandomBetween(r,35,52),"#48dfd0",1.85,"Central rebound");
-  circle(240,genRandomBetween(r,330,390),36,"#48dfd0",1.8,"Rebound pad");
-  circle(490,genRandomBetween(r,330,390),36,"#48dfd0",1.8,"Rebound pad");
- }else if(baseStyle===4){
-  for(let i=0;i<n;i++){const x=135+i*genRandomBetween(r,15,21),height=genRandomBetween(r,95,205),y=390-height/2;pair(x,y,genRandomBetween(r,13,20),height,solid,0,"Vertical support");if(i%2===0)pair(x+28,y-height*.18,genRandomBetween(r,55,90),12,bright,genRandomBetween(r,-5,5),"Crossbar")}
-  box(365,215,genRandomBetween(r,100,150),14,bright,0,"Upper crossbar");
- }else if(baseStyle===5){
-  for(let i=0;i<n;i++){const x=130+i*genRandomBetween(r,15,21),y=genRandomBetween(r,235,380);pair(x,y,genRandomBetween(r,76,126),15,solid,genRandomBetween(r,-25,25),"Angled ramp")}
-  pair(265,220,genRandomBetween(r,85,130),14,bright,genRandomBetween(r,-15,15),"Upper angled ramp");
+function addSpawnSet(){
+ // Four red and four blue starts. Each also supports FFA.
+ [82,124,166,208].forEach(x=>addSpawn(x,414,"red"));
+ [522,564,606,648].forEach(x=>addSpawn(x,414,"blue"));
+}
+function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
+ addBody("box",x,y,w,h,color,{angle:angle,name:name});
+ const drift=asym/100;
+ const dx=(r()*2-1)*26*drift,dy=(r()*2-1)*17*drift;
+ addBody("box",W-x+dx,y+dy,w*(1+(r()-.5)*.16*drift),h,color,{angle:-angle,name:name});
+}
+function generate(style,seed){
+ snapshot();const r=makeRng(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
+ const pal=palettes[$("theme").value]||palettes.midnight,platform=pal[3],highlight=pal[4],dark="#3c465c";
+ map=blankMap();map.metadata.name=($("mapName").value||"Competitive Arena").slice(0,25);map.metadata.author="Map Forge";map.settings.gridSize=Number($("gridSize").value)||25;
+ const box=(x,y,w,h,c,angle,name,options)=>addBody("box",x,y,w,h,c,{angle:angle||0,name:name||"Platform",...(options||{})});
+ const ball=(x,y,d,c,rest,name)=>addBody("circle",x,y,d,0,c,{restitution:rest,name:name||"Bouncer"});
+ const pair=(x,y,w,h,c,angle,name)=>mirrorPlatform(x,y,w,h,c,angle,name,100-sym,r);
+ const mode=style==="random"?["classic","bounce","competitive","simple","complex","spleef"][Math.floor(r()*6)]:style;
+ const archetype=Math.floor(r()*4);
+ const detail=mode==="simple"?Math.max(1,Math.round(complex/32)):mode==="complex"?Math.max(5,Math.round(complex/9)):Math.round(complex/17);
+ // Spawn decks are part of the structure, not randomly placed markers.
+ box(145,440,210,17,platform,0,"Red spawn deck");
+ box(585,440,210,17,platform,0,"Blue spawn deck");
+ addSpawnSet();
+ // Create a safe, intentional central base before building the routes.
+ if(mode==="spleef"){
+  box(235,455,145,13,platform,0,"Left upper floor");
+  box(495,455,145,13,platform,0,"Right upper floor");
+  box(365,475,85,10,dark,0,"Lower center step");
  }else{
-  pair(270,genRandomBetween(r,275,315),genRandomBetween(r,74,108),14,solid,-18,"Ring approach");
-  pair(205,genRandomBetween(r,360,390),genRandomBetween(r,95,130),14,bright,15,"Lower arc");
-  pair(280,genRandomBetween(r,190,230),genRandomBetween(r,88,122),14,solid,18,"Upper arc");
-  box(365,genRandomBetween(r,260,315),genRandomBetween(r,100,150),16,bright,0,"Ring core");
-  for(let i=0;i<2;i++)circle(365+genRandomBetween(r,-30,30),genRandomBetween(r,335,370),34,"#48dfd0",1.8,"Core bouncer");
+  box(365,470,rb(r,190,320),15,dark,0,"Lower center floor");
+  pair(205,386,rb(r,95,135),15,platform,0,"Lower route");
  }
- // Unique center pieces and optional tactical obstacles. Avoid spawn pads.
- const extra=Math.round(complex/18);
- for(let i=0;i<extra;i++){
-  const x=genRandomBetween(r,190,540),y=genRandomBetween(r,185,420),w=genRandomBetween(r,48,112);
-  const roll=r();
-  if(roll<.48)box(x,y,w,genRandomBetween(r,11,17),r()<.5?solid:bright,genRandomBetween(r,-17,17),"Floating platform");
-  else if(roll<.72)box(x,y,genRandomBetween(r,12,20),genRandomBetween(r,65,125),dark,genRandomBetween(r,-5,5),"Short wall");
-  else if(roll<.86)circle(x,y,genRandomBetween(r,30,46),"#48dfd0",1.75,"Rebound orb");
-  else addBody("poly",x,y,genRandomBetween(r,42,70),genRandomBetween(r,35,60),bright,{name:"Angular obstacle",vertices:[[-2,-1],[1.5,-1],[2,.7],[-1.1,1.4]]});
+ // The four route families are coherent structures; each new seed changes spacing,
+ // proportions, angles and route heights, rather than scattering independent shapes.
+ if(mode==="simple"){
+  pair(225,330,rb(r,115,155),16,highlight,rb(r,-4,4),"Main side ledge");
+  box(365,274,rb(r,130,180),16,platform,0,"Center bridge");
+  pair(255,210,rb(r,95,125),15,highlight,rb(r,-4,4),"Upper ledge");
+ }else if(mode==="spleef"){
+  pair(230,350,rb(r,100,135),14,highlight,0,"Overhang");
+  pair(255,275,rb(r,75,105),14,platform,rb(r,-4,4),"Mid ledge");
+  box(365,220,rb(r,120,160),14,highlight,0,"Upper connector");
+  // A few clearly signposted lethal strips form the spleef floor gaps.
+  box(365,448,rb(r,45,70),9,"#080b12",0,"Death gap",{death:true});
+ }else if(mode==="bounce"){
+  pair(230,370,rb(r,105,145),15,platform,rb(r,-6,6),"Bounce approach");
+  pair(260,285,rb(r,82,115),14,highlight,rb(r,-5,5),"Upper bounce shelf");
+  box(365,216,rb(r,130,175),14,platform,0,"Upper bridge");
+  pair(295,165,rb(r,65,90),13,highlight,rb(r,-4,4),"High perch");
+  ball(245,338,42,"#65e4db",1.85,"Lower bounce pad");
+  ball(485,338,42,"#65e4db",1.85,"Lower bounce pad");
+  ball(365,294,46,"#65e4db",1.95,"Central bounce pad");
+ }else if(mode==="complex"||mode==="competitive"||mode==="classic"){
+  if(archetype===0){
+   // Mirrored rising stairs lead into a central contest deck.
+   for(let i=0;i<3+Math.min(2,detail);i++){
+    const x=170+i*36,y=382-i*44,w=rb(r,88,118),angle=rb(r,-7,7);
+    pair(x,y,w,15,i%2?highlight:platform,angle,"Rising route");
+   }
+   box(365,222,rb(r,140,180),15,highlight,0,"Central contest deck");
+   pair(285,164,rb(r,78,100),13,platform,rb(r,-4,4),"Upper step");
+  }else if(archetype===1){
+   // Broad islands are joined by a deliberate mid-height bridge.
+   pair(205,365,rb(r,105,140),16,platform,rb(r,-5,5),"Lower island");
+   pair(255,280,rb(r,88,120),15,highlight,rb(r,-5,5),"Middle island");
+   pair(205,190,rb(r,92,122),15,platform,rb(r,-6,6),"Upper island");
+   box(365,245,rb(r,120,165),14,highlight,0,"Crossing bridge");
+  }else if(archetype===2){
+   // Pillars and crossbars create a recognizable scaffold, not a field of posts.
+   pair(205,320,18,rb(r,125,160),dark,0,"Outer support");
+   pair(265,300,16,rb(r,160,205),dark,0,"Inner support");
+   box(365,220,rb(r,185,220),15,highlight,0,"Main crossbar");
+   pair(255,155,rb(r,82,112),14,platform,rb(r,-4,4),"Upper perch");
+   box(365,380,rb(r,115,145),13,platform,0,"Lower crossbar");
+  }else{
+   // An open angled arch surrounds a clear central landing zone.
+   pair(205,365,rb(r,105,132),15,platform,rb(r,-14,-8),"Lower ramp");
+   pair(265,270,rb(r,102,130),15,highlight,rb(r,8,15),"Inner ramp");
+   pair(205,175,rb(r,100,125),15,platform,rb(r,-12,-6),"Upper ramp");
+   box(365,250,rb(r,100,145),15,highlight,0,"Center landing");
+  }
+  // One optional secondary return route keeps complex layouts navigable.
+  if(mode==="complex"||mode==="competitive"){
+   pair(205,425,rb(r,75,105),12,dark,rb(r,-4,4),"Lower return route");
+   pair(240,115,rb(r,72,100),12,dark,rb(r,-5,5),"Upper return route");
+  }
  }
- // Bouncers and hazards are placed in the contested middle, never on the spawn ledges.
- const bCount=Math.round((bounceRate/100)*4);
- for(let i=0;i<bCount;i++){
-  const x=genRandomBetween(r,245,485),y=genRandomBetween(r,290,405);
-  circle(x,y,genRandomBetween(r,30,44),"#46dcca",genRandomBetween(r,1.55,2.1),"Bouncer");
+ // Controlled complexity adds pieces to the existing structure in a planned
+ // left/right rhythm. It never sprays arbitrary points across the canvas.
+ const addons=mode==="simple"?0:Math.min(7,detail);
+ for(let i=0;i<addons;i++){
+  const y=genY(i,addons,r,mode),x=rb(r,205,270),w=rb(r,54,88);
+  const c=i%2?platform:highlight;
+  pair(x,y,w,12,c,rb(r,-8,8),i%2?"Route connector":"Side route");
  }
- const hCount=Math.round((hazardRate/100)*4);
+ // Hazards sit below or beside travel lanes; bouncers sit on the intended route.
+ const hCount=mode==="simple"?0:Math.min(3,Math.round(hazardRate/22));
  for(let i=0;i<hCount;i++){
-  const x=genRandomBetween(r,230,500),y=genRandomBetween(r,420,468);
-  box(x,y,genRandomBetween(r,55,110),10,"#080b12",0,"Death hazard");
+  const x=[290,365,440][i],y=rb(r,430,462);
+  box(x,y,rb(r,42,68),9,"#070a11",0,"Death strip",{death:true});
  }
- // Keep center routes usable: remove any generated fixture that sits directly over a spawn.
+ const bCount=mode==="bounce"?Math.min(5,2+Math.round(bounceRate/28)):Math.min(3,Math.round(bounceRate/38));
+ for(let i=0;i<bCount;i++){
+  const x=mode==="bounce"?[210,290,365,440,520][i]:[280,365,450][i];
+  const y=mode==="bounce"?[330,290,255,290,330][i]:rb(r,280,355);
+  ball(x,y,rb(r,32,42),"#69dfd5",rb(r,1.55,1.95),"Bounce pad");
+ }
+ // Keep map object count deliberately low for smooth Bonk gameplay.
  setSettingsUI();render();
  $("seedValue").textContent=String(seed);
- setStatus("Generated a unique "+styleNames[baseStyle]+" arena · seed "+seed+" · "+map.physics.bodies.length+" physics objects.","good");
+ setStatus("Generated a fresh "+mode+" arena · seed "+seed+" · "+map.physics.bodies.length+" platform / physics objects.","good");
+}
+function genY(i,n,r,mode){
+ const base=mode==="complex"?205:mode==="competitive"?260:310;
+ return Math.max(125,Math.min(405,base+(i%3)*52+rb(r,-10,10)));
 }
 function setSettingsUI(){
  $("mapName").value=map.metadata.name||"Arena";$("gridSize").value=map.settings.gridSize||25;
  $("respawn").checked=!!map.settings.respawnOnDeath;$("noCollision").checked=!!map.settings.noCollision;
  $("flying").checked=!!map.settings.canFly;$("ppm").value=map.physics.pixelsPerMeter||12;
 }
-function nextSeed(){const n=Math.floor(Math.random()*900000000)+10000000;$("seed").value=String(n);$("seedValue").textContent=String(n);return n}
-function runGenerate(style){
- preferredStyle=style||preferredStyle;
- const s=nextSeed();generate(preferredStyle,s);
+function runGenerate(){
+ preferredStyle=$("generationStyle").value;
+ let style=preferredStyle;
+ if(style==="random")style="random";
+ const seed=Math.floor(Math.random()*900000000)+10000000;$("seed").value=String(seed);$("seedValue").textContent=String(seed);
+ generate(style,seed);
 }
 function getCodec(){
  if(!codecPromise){
   codecPromise=import("https://esm.sh/bonk-map@0.1.5?target=es2022&conditions=browser").then(m=>{
-   if(!m.encodeToDatabase||!m.decodeFromDatabase||!m.validateMap)throw new Error("The Bonk map codec did not load its required functions.");
-   return m;
-  }).catch(err=>{codecPromise=null;throw err});
- }
- return codecPromise;
+   if(!m.encodeToDatabase||!m.decodeFromDatabase||!m.validateMap)throw new Error("Bonk map codec is missing required functions.");return m;
+  }).catch(e=>{codecPromise=null;throw e});
+ }return codecPromise;
 }
 async function copyText(text){
- try{await navigator.clipboard.writeText(text);setStatus("Copied to clipboard.","good")}
- catch(e){const output=$("output");output.value=text;output.focus();output.select();setStatus("Text selected. Press Ctrl+C to copy.")} 
+ try{await navigator.clipboard.writeText(text);status("Copied to clipboard.","good")}
+ catch(e){$("output").value=text;$("output").focus();$("output").select();status("Text selected. Press Ctrl+C to copy.")}
 }
 async function exportMap(){
  try{
-  setStatus("Loading the Bonk map encoder...");
-  const codec=await getCodec();
-  const check=codec.validateMap(map);
-  if(!check.valid){
-   $("validation").textContent="Map validation found "+check.issues.length+" issue(s): "+check.issues.slice(0,3).map(x=>x.message).join("; ");
-   setStatus("Map is not ready to export. Check map quality.","error");return;
-  }
-  map.metadata.name=$("mapName").value||map.metadata.name;
-  const code=codec.encodeToDatabase(map);$("output").value=code;await copyText(code);
-  setStatus("Bonk map code created and copied. Paste it into Bonk.io's map import.","good");
- }catch(e){setStatus("Map export could not load the encoder: "+e.message,"error")}
+  status("Loading Bonk's map encoder...");
+  const codec=await getCodec();map.metadata.name=($("mapName").value||map.metadata.name).slice(0,25);
+  const result=codec.validateMap(map);
+  if(!result.valid){$("validation").textContent=result.issues.slice(0,5).map(x=>x.path+": "+x.message).join(" · ");status("Fix validation issues before exporting.","error");return}
+  const encoded=codec.encodeToDatabase(map);$("output").value=encoded;await copyText(encoded);status("Bonk map code created and copied.","good");
+ }catch(e){status("Export failed: "+e.message,"error")}
 }
 async function importMap(){
  try{
-  const raw=$("importBox").value.trim();if(!raw)throw new Error("Paste a Bonk map code or project JSON first.");
-  let value;
-  if(raw[0]==="{"||raw[0]==="["){value=JSON.parse(raw);if(value.map)value=value.map}
-  else{
-   setStatus("Loading the Bonk map decoder...");
-   const codec=await getCodec();value=codec.decodeFromDatabase(raw);
-  }
-  if(!value||!value.physics||!value.metadata)throw new Error("That does not look like a Bonk map or Map Forge project.");
-  const codec=await getCodec();const check=codec.validateMap(value);
-  snapshot();map=value;selected=-1;selectedSpawn=-1;setSettingsUI();render();
-  $("validation").textContent=check.valid?"Imported map is valid.":"Imported with "+check.issues.length+" validation issue(s).";
-  setStatus("Map imported into the editor.",check.valid?"good":"");
- }catch(e){setStatus("Import failed: "+e.message,"error")}
+  const raw=$("importBox").value.trim();if(!raw)throw Error("Paste a Bonk map code or project JSON first.");
+  let imported;
+  if(raw.startsWith("{")||raw.startsWith("[")){imported=JSON.parse(raw);if(imported.map)imported=imported.map}
+  else{status("Loading Bonk's map decoder...");const codec=await getCodec();imported=codec.decodeFromDatabase(raw)}
+  if(!imported||!imported.physics||!imported.metadata)throw Error("That does not look like a Bonk map or Map Forge project.");
+  const codec=await getCodec(),check=codec.validateMap(imported);snapshot();map=imported;selected=-1;selectedSpawn=-1;setSettingsUI();render();
+  $("validation").textContent=check.valid?"Imported map is valid.":check.issues.length+" validation issue(s).";
+  status("Map imported.",check.valid?"good":"");
+ }catch(e){status("Import failed: "+e.message,"error")}
 }
-function validateMapNow(){
- getCodec().then(codec=>{
-  const r=codec.validateMap(map);
+async function validateMapNow(){
+ try{
+  const codec=await getCodec(),r=codec.validateMap(map);
   $("validation").textContent=r.valid?"✓ Bonk map structure is valid.":r.issues.length+" issue(s): "+r.issues.slice(0,5).map(x=>x.path+": "+x.message).join(" · ");
-  setStatus(r.valid?"Map validation passed.":"Review the map quality check.",""+(r.valid?"good":"error"));
- }).catch(e=>{const basic=map.physics.bodies.length>0&&map.spawns.length>0;$("validation").textContent=basic?"Basic structure looks populated. Full codec check unavailable.":"Add physics objects and spawn points first.";setStatus("Full validation unavailable: "+e.message,"error")});
+  status(r.valid?"Map validation passed.":"Review the map quality check.",r.valid?"good":"error");
+ }catch(e){$("validation").textContent="Codec unavailable. Check your internet connection and retry.";status("Validation unavailable: "+e.message,"error")}
 }
 function bind(){
- document.querySelectorAll("[data-preset]").forEach(b=>b.addEventListener("click",()=>runGenerate(b.dataset.preset)));
  document.querySelectorAll("[data-tool]").forEach(b=>b.addEventListener("click",()=>{
-  tool=b.dataset.tool;pendingJoint=-1;
-  document.querySelectorAll("[data-tool]").forEach(x=>x.classList.remove("active"));b.classList.add("active");refreshStats();
+  tool=b.dataset.tool;pendingJoint=-1;document.querySelectorAll("[data-tool]").forEach(x=>x.classList.remove("active"));b.classList.add("active");refreshStats();
  }));
  ["complexity","symmetry","bounceRate","hazardRate"].forEach(id=>$(id).addEventListener("input",()=>{
   const target={complexity:"complexValue",symmetry:"symValue",bounceRate:"bounceValue",hazardRate:"hazardValue"}[id];
   $(target).textContent=$(id).value+(id==="symmetry"||id==="bounceRate"||id==="hazardRate"?"%":"");
  }));
- $("generate").addEventListener("click",()=>runGenerate(preferredStyle));
- $("variation").addEventListener("click",()=>runGenerate(preferredStyle));
- $("newSeed").addEventListener("click",nextSeed);
+ $("generate").addEventListener("click",runGenerate);$("variation").addEventListener("click",runGenerate);
+ $("newSeed").addEventListener("click",()=>{$("seed").value=Math.floor(Math.random()*900000000)+10000000;$("seedValue").textContent=$("seed").value});
  $("seed").addEventListener("input",()=>$("seedValue").textContent=$("seed").value);
  $("theme").addEventListener("change",()=>{bgTheme=$("theme").value;draw()});
  $("pattern").addEventListener("change",()=>{bgPattern=$("pattern").value;draw()});
- $("applyBackground").addEventListener("click",()=>{bgTheme=$("theme").value;bgPattern=$("pattern").value;draw();setStatus("Editor background updated. Bonk.io map format does not store custom image backgrounds; this pattern is a preview aid.","good")});
- $("applySettings").addEventListener("click",()=>{
-  snapshot();map.metadata.name=$("mapName").value;map.settings.gridSize=Number($("gridSize").value);
-  map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;
-  map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(1,Math.min(100,Number($("ppm").value)||12));
-  render();setStatus("Map settings applied.","good");
- });
- $("undo").addEventListener("click",()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render();});
- $("redo").addEventListener("click",()=>{if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render();});
- $("newMap").addEventListener("click",()=>{snapshot();map=blankMap();map.metadata.name="New Competitive Arena";selected=-1;selectedSpawn=-1;setSettingsUI();render();setStatus("New empty map created.")});
+ $("applyBackground").addEventListener("click",()=>{bgTheme=$("theme").value;bgPattern=$("pattern").value;draw();status("Editor preview background updated. Bonk map codes do not store custom image backgrounds.","good")});
+ $("applySettings").addEventListener("click",()=>{snapshot();map.metadata.name=($("mapName").value||"Arena").slice(0,25);map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(5,Math.min(30,Number($("ppm").value)||12));render();status("Map settings applied.","good")});
+ $("undo").addEventListener("click",()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
+ $("redo").addEventListener("click",()=>{if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
+ $("newMap").addEventListener("click",()=>{snapshot();map=blankMap();map.metadata.name="New Competitive Arena";selected=-1;selectedSpawn=-1;setSettingsUI();render();status("New empty map created.")});
  $("connect").addEventListener("click",()=>{
   const a=Number($("jointA").value),b=Number($("jointB").value);
-  if(!map.physics.bodies[a]||!map.physics.bodies[b]||a===b){setStatus("Choose two different bodies in the joint builder.","error");return}
-  snapshot();map.physics.joints.push(jointTemplate($("jointType").value,a,b));render();setStatus("Joint connected.","good");
+  if(a<0||!map.physics.bodies[a]){status("Choose a real Body A. Body B may be Ground / none.","error");return}
+  if(b===a){status("Body A and Body B must be different.","error");return}
+  snapshot();map.physics.joints.push(makeJoint($("jointType").value,a,b));render();status("Bonk-style joint created.","good");
  });
+ $("jointType").addEventListener("change",()=>{const v=$("jointType").value;$("jointStrength").previousElementSibling.textContent=v==="slider"?"Path force":v==="spring"?"Spring force":v==="hinge"?"Motor torque":"Rod softness"});
  $("validate").addEventListener("click",validateMapNow);$("checkMap").addEventListener("click",validateMapNow);
  $("export").addEventListener("click",exportMap);$("copyCode").addEventListener("click",()=>{$("output").value?copyText($("output").value):exportMap()});
  $("copyProject").addEventListener("click",()=>copyText(JSON.stringify(map,null,2)));
  $("import").addEventListener("click",importMap);
  canvas.addEventListener("pointerdown",e=>{
-  const p=canvasXY(e),x=p[0],y=p[1];canvas.setPointerCapture(e.pointerId);
-  if(tool==="select"){
-   selected=hitBody(x,y);selectedSpawn=selected<0?hitSpawn(x,y):-1;
-   drag=selected>=0?{kind:"body",index:selected,saved:false}:selectedSpawn>=0?{kind:"spawn",index:selectedSpawn,saved:false}:null;
-   render();return;
-  }
-  if(tool==="erase"){
-   const bi=hitBody(x,y),si=bi<0?hitSpawn(x,y):-1;
-   if(bi>=0){snapshot();removeBody(bi)}else if(si>=0){snapshot();map.spawns.splice(si,1);selectedSpawn=-1}
-   render();return;
-  }
-  if(tool==="joint"){
-   const bi=hitBody(x,y);
-   if(bi<0){setStatus("Click a physics body to select it for a joint.");return}
-   if(pendingJoint<0){pendingJoint=bi;setStatus("First body selected. Click the second body.")}
-   else if(pendingJoint!==bi){snapshot();map.physics.joints.push(jointTemplate($("jointType").value,pendingJoint,bi));pendingJoint=-1;render();setStatus("Joint created.","good")}
-   return;
-  }
-  snapshot();placeTool(x,y);render();
+  const [x,y]=canvasXY(e);canvas.setPointerCapture(e.pointerId);
+  if(tool==="select"){selected=hitBody(x,y);selectedSpawn=selected<0?hitSpawn(x,y):-1;drag=selected>=0?{kind:"body",index:selected,saved:false}:selectedSpawn>=0?{kind:"spawn",index:selectedSpawn,saved:false}:null;render();return}
+  if(tool==="erase"){const bi=hitBody(x,y),si=bi<0?hitSpawn(x,y):-1;if(bi>=0){snapshot();removeBody(bi)}else if(si>=0){snapshot();map.spawns.splice(si,1);selectedSpawn=-1}render();return}
+  if(tool==="joint"){const bi=hitBody(x,y);if(bi<0){status("Click a physics platform to select it for a joint.");return}if(pendingJoint<0){pendingJoint=bi;status("First body selected. Click a second body, or use the joint builder for Ground.")}else if(pendingJoint!==bi){snapshot();map.physics.joints.push(makeJoint($("jointType").value,pendingJoint,bi));pendingJoint=-1;render();status("Joint created.","good")}return}
+  snapshot();randomToolObject(x,y);render();
  });
  canvas.addEventListener("pointermove",e=>{
-  if(!drag)return;
-  const p=canvasXY(e),x=p[0],y=p[1];
-  if(!drag.saved){snapshot();drag.saved=true}
-  if(drag.kind==="body"){const b=map.physics.bodies[drag.index];if(b)b.position=[x/ppm(),(H-y)/ppm()]}
-  else{const s=map.spawns[drag.index];if(s){s.x=x;s.y=y}}
+  if(!drag)return;const [x,y]=canvasXY(e);if(!drag.saved){snapshot();drag.saved=true}
+  if(drag.kind==="body"){const b=map.physics.bodies[drag.index];if(b)b.position=toWorld(x,y)}
+  else{const s=map.spawns[drag.index];if(s)[s.x,s.y]=toWorld(x,y)}
   draw();
  });
- const finishDrag=()=>{if(drag&&drag.saved)render();drag=null};
- canvas.addEventListener("pointerup",finishDrag);canvas.addEventListener("pointercancel",finishDrag);
+ const endDrag=()=>{if(drag&&drag.saved)render();drag=null};canvas.addEventListener("pointerup",endDrag);canvas.addEventListener("pointercancel",endDrag);
  document.addEventListener("keydown",e=>{
   if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){$("undo").click();e.preventDefault()}
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){$("redo").click();e.preventDefault()}
   else if((e.key==="Delete"||e.key==="Backspace")&&selected>=0){snapshot();removeBody(selected);render()}
-  else if(e.key==="Escape"){tool="select";const b=document.querySelector('[data-tool="select"]');if(b)b.click()}
+  else if(e.key==="Escape"){const b=document.querySelector('[data-tool="select"]');if(b)b.click()}
  });
- window.addEventListener("error",e=>setStatus("App error: "+(e.message||"unknown JavaScript error"),"error"));
- window.addEventListener("unhandledrejection",e=>setStatus("App error: "+(e.reason&&e.reason.message||e.reason||"unknown async error"),"error"));
+ window.addEventListener("error",e=>status("App error: "+(e.message||"JavaScript error"),"error"));
+ window.addEventListener("unhandledrejection",e=>status("App error: "+(e.reason&&e.reason.message||e.reason||"async error"),"error"));
 }
 try{
  map=blankMap();bgTheme=$("theme").value;bgPattern=$("pattern").value;
- try{const saved=localStorage.getItem("bonkMapForgeProject");if(saved){const restored=JSON.parse(saved);if(restored&&restored.physics&&restored.metadata)map=restored}}catch(e){}
- bind();setSettingsUI();render();
- if(map.physics.bodies.length===0&&map.spawns.length===0)runGenerate("random");
- else setStatus("Project restored. Choose Generate to make a new unique arena.","good");
+ // V2 storage intentionally ignores the old top-left / pixel-per-meter coordinate data.
+ try{const saved=localStorage.getItem("bonkMapForgeProjectV2");if(saved){const d=JSON.parse(saved);if(d.physics&&d.metadata)map=d}}catch(e){}
+ bind();setSettingsUI();render();runGenerate();
 }catch(e){setStatus("App startup error: "+e.message,"error")}
 })();
-
 </script>
 </body>
 </html>
