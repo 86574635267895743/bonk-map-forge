@@ -97,7 +97,7 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
   </div>
   <div class="canvas-shell"><canvas id="canvas" width="730" height="500"></canvas></div>
   <div class="stats"><span>Bodies: <b id="bodies">0</b></span><span>Fixtures: <b id="fixtures">0</b></span><span>Joints: <b id="joints">0</b></span><span>Spawns: <b id="spawns">0</b></span><span>Tool: <b id="toolName">Select</b></span></div>
-  <div id="status" class="status">Ready. Choose a template or place objects on the map.</div>
+  <div id="status" class="status">Ready. Generate a layout or place objects on the map.</div>
  </div>
  <div class="panel">
   <div class="heading">Joint builder</div>
@@ -291,7 +291,7 @@ function drawSpawn(s,i){
 }
 function draw(){
  ctx.clearRect(0,0,W,H);drawBackground();
- const order=map.physics.bodyRenderOrder.length?map.physics.bodyRenderOrder:map.physics.bodies.map((_,i)=>i);
+ const order=(map.physics.bodyRenderOrder.length?map.physics.bodyRenderOrder:map.physics.bodies.map((_,i)=>i)).slice().reverse();
  order.forEach(i=>{
   const b=map.physics.bodies[i];if(!b)return;const base=bodyScreen(b);
   b.fixtureIndices.forEach(fi=>{
@@ -412,6 +412,23 @@ function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
  const dx=(r()*2-1)*26*drift,dy=(r()*2-1)*17*drift;
  addBody("box",W-x+dx,y+dy,w*(1+(r()-.5)*.16*drift),h,color,{angle:-angle,name:name});
 }
+function addExportBackdrop(){
+ const p=palettes[bgTheme]||palettes.midnight,ink=p[2];
+ const decor=(kind,x,y,w,h,angle,name)=>addBody(kind,x,y,w,h,ink,{name:name,noPhysics:true,angle:angle||0});
+ if(bgPattern==="grid"){
+  for(let x=55;x<W;x+=104)decor("box",x,H/2,1.5,H-46,0,"BG Grid");
+  for(let y=58;y<H;y+=96)decor("box",W/2,y,W-48,1.5,0,"BG Grid");
+ }else if(bgPattern==="dots"){
+  for(let x=75;x<W;x+=145)for(let y=75;y<H;y+=160)decor("circle",x,y,4,0,0,"BG Dot");
+ }else if(bgPattern==="stripes"){
+  for(let x=-90;x<W+90;x+=105)decor("box",x,H/2,1.6,H*1.45,28,"BG Stripe");
+ }else if(bgPattern==="chevron"){
+  for(let y=94;y<H-50;y+=155)for(let x=95;x<W-80;x+=165){
+   decor("box",x,y,34,1.6,32,"BG Chevron");
+   decor("box",x+25,y+17,34,1.6,-32,"BG Chevron");
+  }
+ }
+}
 function generate(style,seed){
  snapshot();const r=makeRng(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
  const pal=palettes[$("theme").value]||palettes.midnight,platform=pal[3],highlight=pal[4],dark="#3c465c";
@@ -510,6 +527,7 @@ function generate(style,seed){
   ball(x,y,rb(r,32,42),"#69dfd5",rb(r,1.55,1.95),"Bounce pad");
  }
  // Keep map object count deliberately low for smooth Bonk gameplay.
+ bgTheme=$("theme").value;bgPattern=$("pattern").value;addExportBackdrop();
  setSettingsUI();render();
  $("seedValue").textContent=String(seed);
  setStatus("Generated a fresh "+mode+" arena · seed "+seed+" · "+map.physics.bodies.length+" platform / physics objects.","good");
@@ -582,7 +600,11 @@ function bind(){
  $("seed").addEventListener("input",()=>$("seedValue").textContent=$("seed").value);
  $("theme").addEventListener("change",()=>{bgTheme=$("theme").value;draw()});
  $("pattern").addEventListener("change",()=>{bgPattern=$("pattern").value;draw()});
- $("applyBackground").addEventListener("click",()=>{bgTheme=$("theme").value;bgPattern=$("pattern").value;draw();status("Editor preview background updated. Bonk map codes do not store custom image backgrounds.","good")});
+ $("applyBackground").addEventListener("click",()=>{
+  snapshot();bgTheme=$("theme").value;bgPattern=$("pattern").value;
+  for(let i=map.physics.bodies.length-1;i>=0;i--){const b=map.physics.bodies[i],f=map.physics.fixtures[b.fixtureIndices[0]];if(f&&f.name.startsWith("BG "))removeBody(i)}
+  addExportBackdrop();render();status("Decorative background pattern added as non-colliding map shapes.","good")
+ });
  $("applySettings").addEventListener("click",()=>{snapshot();map.metadata.name=($("mapName").value||"Arena").slice(0,25);map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(5,Math.min(30,Number($("ppm").value)||12));render();status("Map settings applied.","good")});
  $("undo").addEventListener("click",()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
  $("redo").addEventListener("click",()=>{if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
