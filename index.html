@@ -66,11 +66,11 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
   <button id="variation" style="width:100%;margin-top:6px">Generate another variation</button>
  </section>
  <section class="panel">
-  <div class="heading">Background designer</div>
+  <div class="heading">Editor grid &amp; display</div>
   <div class="field"><label>Theme</label><select id="theme"><option value="midnight">Midnight purple</option><option value="ocean">Deep ocean</option><option value="emerald">Emerald</option><option value="ember">Ember</option><option value="mono">Monochrome</option></select></div>
   <div class="field"><label>Pattern</label><select id="pattern"><option value="grid">Competitive grid</option><option value="dots">Dots</option><option value="stripes">Diagonal stripes</option><option value="chevron">Chevron</option><option value="none">Plain</option></select></div>
   <button id="applyBackground" style="width:100%">Apply background</button>
-  <p class="muted" style="margin:8px 0 0">The decoration is added as non-colliding map geometry, so it stays with the exported map.</p>
+  <p class="muted" style="margin:8px 0 0">Grid and display patterns are editor guides only. They do not become extra physics objects in your exported map.</p>
  </section>
  <section class="panel">
   <div class="heading">Import a map</div>
@@ -81,7 +81,7 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
 <section class="center">
  <div class="panel">
   <div class="canvas-head">
-   <div><b>Map workspace</b><div class="muted">730 × 500 preview · click to place · drag to move</div></div>
+   <div><b>Map workspace</b><div class="muted">Bonk map grid · snap to grid · click to place · drag to move</div></div>
    <div class="toolbar">
     <button class="active" data-tool="select">Select</button>
     <button data-tool="platform">Platform</button>
@@ -127,7 +127,8 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
  </section>
  <section class="panel">
   <div class="heading">Map settings</div>
-  <div class="field"><label>Grid size</label><select id="gridSize"><option>10</option><option>20</option><option selected>25</option><option>50</option></select></div>
+  <div class="field"><label>Bonk grid size</label><select id="gridSize"><option>10</option><option>20</option><option selected>25</option><option>50</option></select></div>
+  <div class="checkrow">Snap objects to grid <input id="snapToGrid" type="checkbox" checked></div>
   <div class="checkrow">Respawn on death <input id="respawn" type="checkbox"></div>
   <div class="checkrow">Players don't collide <input id="noCollision" type="checkbox"></div>
   <div class="checkrow">Flying map <input id="flying" type="checkbox"></div>
@@ -174,8 +175,20 @@ function blankMap(){
 function toWorld(x,y){return [x-W/2,y-H/2]}
 function toScreen(x,y){return [W/2+x,H/2+y]}
 function bodyScreen(b){return toScreen(b.position[0],b.position[1])}
+function gridStep(){return Math.max(1,Number($("gridSize").value)||Number(map&&map.settings&&map.settings.gridSize)||25)}
+function snapCanvas(x,y){
+ if(!$("snapToGrid")||!$("snapToGrid").checked)return [x,y];
+ const g=gridStep(),wx=x-W/2,wy=y-H/2;
+ return [W/2+Math.round(wx/g)*g,H/2+Math.round(wy/g)*g];
+}
+function snapSize(v){
+ if(!$("snapToGrid")||!$("snapToGrid").checked)return Math.max(2,Number(v)||2);
+ const step=gridStep()/2;
+ return Math.max(step,Math.round((Number(v)||step)/step)*step);
+}
 function addBody(kind,x,y,w,h,color,opts){
  opts=opts||{};
+ [x,y]=snapCanvas(x,y);w=snapSize(w);if(h>0)h=snapSize(h);
  const [wx,wy]=toWorld(x,y);
  let shape;
  if(kind==="circle")shape={type:"ci",radius:w/2,center:[0,0],shrink:false};
@@ -194,6 +207,7 @@ function addBody(kind,x,y,w,h,color,opts){
  const bi=map.physics.bodies.length;map.physics.bodies.push(body);map.physics.bodyRenderOrder.push(bi);return bi;
 }
 function addSpawn(x,y,team){
+ [x,y]=snapCanvas(x,y);
  const [wx,wy]=toWorld(x,y);
  const s={x:wx,y:wy,velocityX:0,velocityY:0,priority:5,red:team==="red",blue:team==="blue",ffa:true,green:false,yellow:false,name:team==="red"?"Red spawn": "Blue spawn"};
  map.spawns.push(s);return map.spawns.length-1;
@@ -218,25 +232,37 @@ function refreshStats(){
 function drawBackground(){
  const p=palettes[bgTheme]||palettes.midnight,grad=ctx.createLinearGradient(0,0,W,H);
  grad.addColorStop(0,p[0]);grad.addColorStop(1,p[1]);ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
- ctx.save();ctx.strokeStyle=p[2];ctx.fillStyle=p[2];ctx.globalAlpha=.34;ctx.lineWidth=1;
- if(bgPattern==="grid"){
-  for(let x=0;x<=W;x+=36){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
-  for(let y=0;y<=H;y+=36){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
- }else if(bgPattern==="dots"){
-  for(let x=12;x<W;x+=28)for(let y=12;y<H;y+=28){ctx.beginPath();ctx.arc(x,y,1.6,0,Math.PI*2);ctx.fill()}
+ const g=gridStep();
+ ctx.save();ctx.lineWidth=1;
+ for(let x=0,n=0;x<=W;x+=g,n++){
+  ctx.strokeStyle=n%5===0?"rgba(205,220,240,.24)":"rgba(170,190,215,.11)";
+  ctx.beginPath();ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,H);ctx.stroke();
+ }
+ for(let y=0,n=0;y<=H;y+=g,n++){
+  ctx.strokeStyle=n%5===0?"rgba(205,220,240,.24)":"rgba(170,190,215,.11)";
+  ctx.beginPath();ctx.moveTo(0,Math.round(y)+.5);ctx.lineTo(W,Math.round(y)+.5);ctx.stroke();
+ }
+ ctx.strokeStyle="rgba(255,205,125,.24)";ctx.lineWidth=1.4;
+ ctx.beginPath();ctx.moveTo(W/2+.5,0);ctx.lineTo(W/2+.5,H);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(0,H/2+.5);ctx.lineTo(W,H/2+.5);ctx.stroke();
+ if(bgPattern==="dots"){
+  ctx.fillStyle="rgba(220,232,248,.17)";
+  for(let x=g;x<W;x+=g*2)for(let y=g;y<H;y+=g*2){ctx.beginPath();ctx.arc(x,y,1.5,0,Math.PI*2);ctx.fill()}
  }else if(bgPattern==="stripes"){
-  for(let x=-H;x<W;x+=34){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+H,H);ctx.stroke()}
+  ctx.strokeStyle="rgba(220,232,248,.06)";ctx.lineWidth=1;
+  for(let x=-H;x<W;x+=g*3){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+H,H);ctx.stroke()}
  }else if(bgPattern==="chevron"){
-  for(let y=30;y<H;y+=44)for(let x=-30;x<W;x+=64){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+18,y+16);ctx.lineTo(x+36,y);ctx.stroke()}
+  ctx.strokeStyle="rgba(220,232,248,.07)";ctx.lineWidth=1;
+  for(let y=g*2;y<H;y+=g*4)for(let x=g;x<W;x+=g*5){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+g,y+g);ctx.lineTo(x+2*g,y);ctx.stroke()}
  }
  ctx.restore();
- ctx.save();ctx.strokeStyle=p[3];ctx.globalAlpha=.58;ctx.lineWidth=2;ctx.strokeRect(10,10,W-20,H-20);ctx.globalAlpha=.11;ctx.fillStyle=p[4];ctx.fillRect(14,H-76,124,62);ctx.fillRect(W-138,H-76,124,62);ctx.restore();
+ ctx.strokeStyle="rgba(235,242,252,.52)";ctx.lineWidth=1.5;ctx.strokeRect(.75,.75,W-1.5,H-1.5);
 }
 function worldLocal(body,local){
  const a=body.angle||0,c=Math.cos(a),s=Math.sin(a);
  return [body.position[0]+local[0]*c-local[1]*s,body.position[1]+local[0]*s+local[1]*c];
 }
-function screenPoint(world){return [W/2+world[0],H/2-world[1]]}
+function screenPoint(world){return [W/2+world[0],H/2+world[1]]}
 function drawPin(x,y){
  const p=screenPoint([x,y]);ctx.save();ctx.translate(p[0],p[1]);
  ctx.fillStyle="#131926";ctx.strokeStyle="rgba(255,255,255,.8)";ctx.lineWidth=1.5;
@@ -311,9 +337,7 @@ function draw(){
  });
  map.physics.joints.forEach(drawJoint);
  map.spawns.forEach(drawSpawn);
- ctx.strokeStyle="rgba(220,235,255,.075)";ctx.lineWidth=1;
- for(let x=0;x<=W;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
- for(let y=0;y<=H;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+
 }
 function refreshStats(){
  $("bodies").textContent=map.physics.bodies.length;$("fixtures").textContent=map.physics.fixtures.length;
@@ -339,7 +363,7 @@ function showInspector(){
   field(el,"Rotation","objAngle",(v.b.angle*180/Math.PI).toFixed(1),"number");field(el,"Color","objColor",hex(v.f.color),"color");field(el,"Bounciness","objBounce",v.f.restitution,"number");
   const death=checkField(el,"Death / lethal","objDeath",v.f.death),np=checkField(el,"No physics","objNoPhysics",v.f.noPhysics),dyn=checkField(el,"Dynamic body","objDynamic",v.b.settings.type==="d");
   const apply=document.createElement("button");apply.className="primary";apply.textContent="Apply object changes";apply.style.width="100%";
-  apply.onclick=()=>{snapshot();v.b.settings.name=name.value;v.f.name=name.value;const w=Number($("objX").value),h=Number($("objY").value);v.b.position=toWorld(w,h);
+  apply.onclick=()=>{snapshot();v.b.settings.name=name.value;v.f.name=name.value;const w=Number($("objX").value),h=Number($("objY").value);v.b.position=toWorld(...snapCanvas(w,h));
    if(v.s.type==="ci")v.s.radius=Math.max(2,Number($("objW").value))/2;
    else if(v.s.type==="bx"){v.s.width=Math.max(2,Number($("objW").value));v.s.height=Math.max(2,Number($("objH").value))}
    else if(v.s.type==="po"){const ww=Math.max(2,Number($("objW").value))/2,hh=Math.max(2,Number($("objH").value))/2;v.s.vertices=[[-ww,-hh],[ww,-hh],[ww,hh],[-ww,hh]]}
@@ -409,15 +433,15 @@ function randomToolObject(x,y){
  selected=i;selectedSpawn=-1;
 }
 function addSpawnSet(){
- // Four red and four blue starts. Each also supports FFA.
- [82,124,166,208].forEach(x=>addSpawn(x,410,"red"));
- [522,564,606,648].forEach(x=>addSpawn(x,410,"blue"));
+ // Four evenly spaced starts for each team, centered on matching spawn decks.
+ [90,140,190,240].forEach(x=>addSpawn(x,425,"red"));
+ [490,540,590,640].forEach(x=>addSpawn(x,425,"blue"));
 }
 function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
- addBody("box",x,y,w,h,color,{angle:angle,name:name});
- const drift=asym/100;
- const dx=(r()*2-1)*26*drift,dy=(r()*2-1)*17*drift;
- addBody("box",W-x+dx,y+dy,w*(1+(r()-.5)*.16*drift),h,color,{angle:-angle,name:name});
+ const drift=asym/100,dx=(r()*2-1)*18*drift,dy=(r()*2-1)*12*drift;
+ const left=snapCanvas(x,y),right=snapCanvas(W-x+dx,y+dy);
+ addBody("box",left[0],left[1],w,h,color,{angle:angle,name:name});
+ addBody("box",right[0],right[1],w*(1+(r()-.5)*.10*drift),h,color,{angle:-angle,name:name});
 }
 function addExportBackdrop(){
  const p=palettes[bgTheme]||palettes.midnight,ink=p[2];
@@ -437,114 +461,103 @@ function addExportBackdrop(){
  }
 }
 function generate(style,seed){
- snapshot();const r=rngFor(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
- const pal=palettes[$("theme").value]||palettes.midnight,platform=pal[3],highlight=pal[4],dark="#3c465c";
- map=blankMap();map.metadata.name=($("mapName").value||"Competitive Arena").slice(0,25);map.metadata.author="Map Forge";map.settings.gridSize=Number($("gridSize").value)||25;
+ snapshot();
+ const r=rngFor(seed),complex=Number($("complexity").value),sym=Number($("symmetry").value),bounceRate=Number($("bounceRate").value),hazardRate=Number($("hazardRate").value);
+ const pal=palettes[$("theme").value]||palettes.midnight,platform=pal[3],highlight=pal[4],support=pal[2];
+ map=blankMap();
+ map.metadata.name=($("mapName").value||"Competitive Arena").slice(0,25);
+ map.metadata.author="Map Forge";
+ map.settings.gridSize=Number($("gridSize").value)||25;
  const box=(x,y,w,h,c,angle,name,options)=>addBody("box",x,y,w,h,c,{angle:angle||0,name:name||"Platform",...(options||{})});
  const ball=(x,y,d,c,rest,name)=>addBody("circle",x,y,d,0,c,{restitution:rest,name:name||"Bouncer"});
  const pair=(x,y,w,h,c,angle,name)=>mirrorPlatform(x,y,w,h,c,angle,name,100-sym,r);
- const mode=style==="random"?["classic","bounce","competitive","simple","complex","spleef"][Math.floor(r()*6)]:style;
+ const mode=style==="random"?["classic","bounce","competitive","simple","complex","fun","spleef"][Math.floor(r()*7)]:style;
  const archetype=Math.floor(r()*4);
- const detail=mode==="simple"?Math.max(1,Math.round(complex/32)):mode==="complex"?Math.max(5,Math.round(complex/9)):Math.round(complex/17);
- // Spawn decks are part of the structure, not randomly placed markers.
- box(145,440,210,17,platform,0,"Red spawn deck");
- box(585,440,210,17,platform,0,"Blue spawn deck");
+
+ // Two real spawn decks and eight grid-aligned spawn points.
+ box(165,455,200,15,platform,0,"Red spawn deck");
+ box(565,455,200,15,platform,0,"Blue spawn deck");
  addSpawnSet();
- // Create a safe, intentional central base before building the routes.
- if(mode==="spleef"){
-  box(235,455,145,13,platform,0,"Left upper floor");
-  box(495,455,145,13,platform,0,"Right upper floor");
-  box(365,475,85,10,dark,0,"Lower center step");
- }else{
-  box(365,470,rb(r,190,320),15,dark,0,"Lower center floor");
-  pair(205,386,rb(r,95,135),15,platform,0,"Lower route");
- }
- // The four route families are coherent structures; each new seed changes spacing,
- // proportions, angles and route heights, rather than scattering independent shapes.
+ box(365,485,230,14,support,0,"Lower center footing");
+
+ // Each style uses a recognizable route pattern with open gaps between levels.
  if(mode==="simple"){
-  pair(225,330,rb(r,115,155),16,highlight,rb(r,-4,4),"Main side ledge");
-  box(365,274,rb(r,130,180),16,platform,0,"Center bridge");
-  pair(255,210,rb(r,95,125),15,highlight,rb(r,-4,4),"Upper ledge");
- }else if(mode==="spleef"){
-  pair(230,350,rb(r,100,135),14,highlight,0,"Overhang");
-  pair(255,275,rb(r,75,105),14,platform,rb(r,-4,4),"Mid ledge");
-  box(365,220,rb(r,120,160),14,highlight,0,"Upper connector");
-  // A few clearly signposted lethal strips form the spleef floor gaps.
-  box(365,448,rb(r,45,70),9,"#080b12",0,"Death gap",{death:true});
+  pair(190,385,120,15,platform,0,"Lower side route");
+  box(365,300,175,15,highlight,0,"Center bridge");
+  pair(245,210,105,15,platform,0,"Upper side route");
+  box(365,125,130,14,highlight,0,"Top connector");
  }else if(mode==="bounce"){
-  pair(230,370,rb(r,105,145),15,platform,rb(r,-6,6),"Bounce approach");
-  pair(260,285,rb(r,82,115),14,highlight,rb(r,-5,5),"Upper bounce shelf");
-  box(365,216,rb(r,130,175),14,platform,0,"Upper bridge");
-  pair(295,165,rb(r,65,90),13,highlight,rb(r,-4,4),"High perch");
-  ball(245,338,42,"#65e4db",1.85,"Lower bounce pad");
-  ball(485,338,42,"#65e4db",1.85,"Lower bounce pad");
+  pair(190,390,120,15,platform,-4,"Lower bounce shelf");
+  pair(260,305,100,15,highlight,5,"Upper bounce shelf");
+  box(365,225,180,15,platform,0,"Center launch bridge");
+  pair(250,145,95,14,highlight,-3,"High landing");
+  ball(215,345,40,"#69dfd5",1.85,"Left launch pad");
+  ball(515,345,40,"#69dfd5",1.85,"Right launch pad");
+  if(bounceRate>=55)ball(365,365,36,"#69dfd5",1.75,"Center launch pad");
+ }else if(mode==="spleef"){
+  pair(190,390,135,15,platform,0,"Split lower floor");
+  box(235,305,115,15,highlight,0,"Left middle floor");
+  box(495,305,115,15,highlight,0,"Right middle floor");
+  pair(255,220,100,14,platform,0,"Upper split route");
+  box(365,145,150,14,highlight,0,"Top bridge");
+  box(365,425,55,9,"#111923",0,"Spleef death gap",{death:true});
  }else if(mode==="fun"){
-  pair(220,360,rb(r,100,138),15,highlight,rb(r,-12,12),"Fun launch ramp");
-  pair(270,270,rb(r,78,108),14,platform,rb(r,12,22),"Angled route");
-  box(365,222,rb(r,125,170),15,highlight,0,"Center landing");
-  pair(255,160,rb(r,80,112),13,platform,rb(r,-10,10),"Upper return");
-  ball(245,325,40,"#65e4db",1.85,"Launch pad");
-  ball(485,325,40,"#65e4db",1.85,"Launch pad");
- }else if(mode==="complex"||mode==="competitive"||mode==="classic"){
+  pair(185,385,120,15,highlight,-12,"Launch ramps");
+  pair(260,295,105,15,platform,12,"Angled route");
+  box(365,220,155,15,highlight,0,"Center landing");
+  pair(245,145,95,14,platform,-8,"Upper return ramp");
+  ball(220,340,38,"#69dfd5",1.9,"Launch pad");
+  ball(510,340,38,"#69dfd5",1.9,"Launch pad");
+ }else{
   if(archetype===0){
-   // Mirrored rising stairs lead into a central contest deck.
-   for(let i=0;i<3+Math.min(2,detail);i++){
-    const x=170+i*36,y=382-i*44,w=rb(r,88,118),angle=rb(r,-7,7);
-    pair(x,y,w,15,i%2?highlight:platform,angle,"Rising route");
-   }
-   box(365,222,rb(r,140,180),15,highlight,0,"Central contest deck");
-   pair(285,164,rb(r,78,100),13,platform,rb(r,-4,4),"Upper step");
+   // Rising mirrored stairs feeding one central contest bridge.
+   pair(185,390,120,15,platform,-3,"Lower stair");
+   pair(235,315,110,15,highlight,3,"Middle stair");
+   box(365,245,180,15,platform,0,"Main contest bridge");
+   pair(235,175,105,15,highlight,-3,"Upper stair");
+   box(365,105,140,14,platform,0,"Top landing");
   }else if(archetype===1){
-   // Broad islands are joined by a deliberate mid-height bridge.
-   pair(205,365,rb(r,105,140),16,platform,rb(r,-5,5),"Lower island");
-   pair(255,280,rb(r,88,120),15,highlight,rb(r,-5,5),"Middle island");
-   pair(205,190,rb(r,92,122),15,platform,rb(r,-6,6),"Upper island");
-   box(365,245,rb(r,120,165),14,highlight,0,"Crossing bridge");
+   // Three broad island levels with a clear crossing through the middle.
+   pair(185,380,135,16,platform,0,"Lower island");
+   pair(260,290,110,15,highlight,0,"Middle island");
+   box(365,220,165,15,platform,0,"Crossing bridge");
+   pair(185,150,125,15,highlight,0,"Upper island");
+   box(365,90,125,14,platform,0,"Upper connector");
   }else if(archetype===2){
-   // Pillars and crossbars create a recognizable scaffold, not a field of posts.
-   pair(205,320,18,rb(r,125,160),dark,0,"Outer support");
-   pair(265,300,16,rb(r,160,205),dark,0,"Inner support");
-   box(365,220,rb(r,185,220),15,highlight,0,"Main crossbar");
-   pair(255,155,rb(r,82,112),14,platform,rb(r,-4,4),"Upper perch");
-   box(365,380,rb(r,115,145),13,platform,0,"Lower crossbar");
+   // A readable scaffold: outside supports, crossbars, and a central route.
+   pair(95,295,18,190,support,0,"Outer support");
+   pair(190,385,120,15,platform,0,"Lower crossbar");
+   pair(250,300,100,15,highlight,0,"Middle crossbar");
+   box(365,220,205,15,platform,0,"Main crossbar");
+   pair(250,135,100,14,highlight,0,"Upper crossbar");
   }else{
-   // An open angled arch surrounds a clear central landing zone.
-   pair(205,365,rb(r,105,132),15,platform,rb(r,-14,-8),"Lower ramp");
-   pair(265,270,rb(r,102,130),15,highlight,rb(r,8,15),"Inner ramp");
-   pair(205,175,rb(r,100,125),15,platform,rb(r,-12,-6),"Upper ramp");
-   box(365,250,rb(r,100,145),15,highlight,0,"Center landing");
-  }
-  // One optional secondary return route keeps complex layouts navigable.
-  if(mode==="complex"||mode==="competitive"){
-   pair(205,425,rb(r,75,105),12,dark,rb(r,-4,4),"Lower return route");
-   pair(240,115,rb(r,72,100),12,dark,rb(r,-5,5),"Upper return route");
+   // Angled mirrored ramps form an open arch around the landing zone.
+   pair(190,385,125,15,platform,-11,"Lower ramp");
+   pair(260,295,112,15,highlight,10,"Inner ramp");
+   box(365,225,150,15,platform,0,"Center landing");
+   pair(260,150,100,14,highlight,-8,"Upper ramp");
+   box(365,90,120,14,platform,0,"Top landing");
   }
  }
- // Controlled complexity adds pieces to the existing structure in a planned
- // left/right rhythm. It never sprays arbitrary points across the canvas.
- const addons=mode==="simple"?0:Math.min(7,detail);
- for(let i=0;i<addons;i++){
-  const y=genY(i,addons,r,mode),x=rb(r,205,270),w=rb(r,54,88);
-  const c=i%2?platform:highlight;
-  pair(x,y,w,12,c,rb(r,-8,8),i%2?"Route connector":"Side route");
+
+ // Complexity adds a few outer ledges in deliberate columns, never loose scatter.
+ const extraCount=mode==="simple"?0:mode==="complex"?Math.min(3,Math.max(0,Math.floor(complex/30))):Math.min(2,Math.max(0,Math.floor((complex-35)/35)));
+ const outerRows=[355,265,175];
+ for(let i=0;i<extraCount;i++){
+  pair(80,outerRows[i],55,12,support,0,"Outer route ledge");
  }
- // Hazards sit below or beside travel lanes; bouncers sit on the intended route.
- const hCount=mode==="simple"?0:Math.min(3,Math.round(hazardRate/22));
- for(let i=0;i<hCount;i++){
-  const x=[290,365,440][i],y=rb(r,430,462);
-  box(x,y,rb(r,42,68),9,"#070a11",0,"Death strip",{death:true});
+
+ // Optional hazards stay in the center lane, away from team spawn decks.
+ if(hazardRate>=20&&mode!=="simple"&&mode!=="spleef"){
+  box(365,425,Math.max(40,Math.min(85,30+hazardRate)),8,"#111923",0,"Center death strip",{death:true});
  }
- const bCount=mode==="bounce"?Math.min(3,Math.round(bounceRate/45)):Math.min(3,Math.round(bounceRate/38));
- for(let i=0;i<bCount;i++){
-  const x=mode==="bounce"?[210,290,365,440,520][i]:[280,365,450][i];
-  const y=mode==="bounce"?[330,290,255,290,330][i]:rb(r,280,355);
-  ball(x,y,rb(r,32,42),"#69dfd5",rb(r,1.55,1.95),"Bounce pad");
- }
- // Keep map object count deliberately low for smooth Bonk gameplay.
- bgTheme=$("theme").value;bgPattern=$("pattern").value;addExportBackdrop();
- setSettingsUI();render();
+
+ bgTheme=$("theme").value;
+ bgPattern=$("pattern").value;
+ setSettingsUI();
+ render();
  $("seedValue").textContent=String(seed);
- setStatus("Generated a fresh "+mode+" arena · seed "+seed+" · "+map.physics.bodies.length+" platform / physics objects.","good");
+ status("Generated "+mode+" arena · seed "+seed+" · "+map.physics.bodies.length+" map objects · Bonk grid "+map.settings.gridSize+".","good");
 }
 function genY(i,n,r,mode){
  const base=mode==="complex"?205:mode==="competitive"?260:310;
@@ -555,11 +568,15 @@ function setSettingsUI(){
  $("respawn").checked=!!map.settings.respawnOnDeath;$("noCollision").checked=!!map.settings.noCollision;
  $("flying").checked=!!map.settings.canFly;$("ppm").value=map.physics.pixelsPerMeter||12;
 }
-function runGenerate(){
+function runGenerate(randomizeSeed){
  preferredStyle=$("generationStyle").value;
- let style=preferredStyle;
- if(style==="random")style="random";
- const seed=Math.floor(Math.random()*900000000)+10000000;$("seed").value=String(seed);$("seedValue").textContent=String(seed);
+ const style=preferredStyle;
+ let seed=Number($("seed").value);
+ if(randomizeSeed||!Number.isFinite(seed)||seed<=0){
+  seed=Math.floor(Math.random()*900000000)+10000000;
+  $("seed").value=String(seed);
+ }
+ $("seedValue").textContent=String(seed);
  generate(style,seed);
 }
 function getCodec(){
@@ -609,17 +626,17 @@ function bind(){
   const target={complexity:"complexValue",symmetry:"symValue",bounceRate:"bounceValue",hazardRate:"hazardValue"}[id];
   $(target).textContent=$(id).value+(id==="symmetry"||id==="bounceRate"||id==="hazardRate"?"%":"");
  }));
- $("generate").addEventListener("click",runGenerate);$("variation").addEventListener("click",runGenerate);
+ $("generate").addEventListener("click",()=>runGenerate(false));$("variation").addEventListener("click",()=>runGenerate(true));
  $("newSeed").addEventListener("click",()=>{$("seed").value=Math.floor(Math.random()*900000000)+10000000;$("seedValue").textContent=$("seed").value});
  $("seed").addEventListener("input",()=>$("seedValue").textContent=$("seed").value);
  $("theme").addEventListener("change",()=>{bgTheme=$("theme").value;draw()});
  $("pattern").addEventListener("change",()=>{bgPattern=$("pattern").value;draw()});
+ $("gridSize").addEventListener("change",()=>draw());
  $("applyBackground").addEventListener("click",()=>{
-  snapshot();bgTheme=$("theme").value;bgPattern=$("pattern").value;
-  for(let i=map.physics.bodies.length-1;i>=0;i--){const b=map.physics.bodies[i],f=map.physics.fixtures[b.fixtureIndices[0]];if(f&&f.name.startsWith("BG "))removeBody(i)}
-  addExportBackdrop();render();status("Decorative background pattern added as non-colliding map shapes.","good")
+  bgTheme=$("theme").value;bgPattern=$("pattern").value;draw();
+  status("Editor display updated. Grid and background guides are not exported as map objects.","good")
  });
- $("applySettings").addEventListener("click",()=>{snapshot();map.metadata.name=($("mapName").value||"Arena").slice(0,25);map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(5,Math.min(30,Number($("ppm").value)||12));render();status("Map settings applied.","good")});
+ $("applySettings").addEventListener("click",()=>{snapshot();map.metadata.name=($("mapName").value||"Arena").slice(0,25);map.settings.gridSize=Number($("gridSize").value);map.settings.respawnOnDeath=$("respawn").checked;map.settings.noCollision=$("noCollision").checked;map.settings.canFly=$("flying").checked;map.physics.pixelsPerMeter=Math.max(5,Math.min(30,Number($("ppm").value)||12));render();status("Bonk map settings and grid applied.","good")});
  $("undo").addEventListener("click",()=>{if(!undoStack.length)return;redoStack.push(clone(map));map=undoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
  $("redo").addEventListener("click",()=>{if(!redoStack.length)return;undoStack.push(clone(map));map=redoStack.pop();selected=-1;selectedSpawn=-1;setSettingsUI();render()});
  $("newMap").addEventListener("click",()=>{snapshot();map=blankMap();map.metadata.name="New Competitive Arena";selected=-1;selectedSpawn=-1;setSettingsUI();render();status("New empty map created.")});
@@ -643,8 +660,8 @@ function bind(){
  });
  canvas.addEventListener("pointermove",e=>{
   if(!drag)return;const [x,y]=canvasXY(e);if(!drag.saved){snapshot();drag.saved=true}
-  if(drag.kind==="body"){const b=map.physics.bodies[drag.index];if(b)b.position=toWorld(x,y)}
-  else{const s=map.spawns[drag.index];if(s)[s.x,s.y]=toWorld(x,y)}
+  if(drag.kind==="body"){const b=map.physics.bodies[drag.index];if(b)b.position=toWorld(...snapCanvas(x,y))}
+  else{const s=map.spawns[drag.index];if(s)[s.x,s.y]=toWorld(...snapCanvas(x,y))}
   draw();
  });
  const endDrag=()=>{if(drag&&drag.saved)render();drag=null};canvas.addEventListener("pointerup",endDrag);canvas.addEventListener("pointercancel",endDrag);
@@ -663,7 +680,7 @@ try{
  // V2 storage intentionally ignores the old top-left / pixel-per-meter coordinate data.
  try{const saved=localStorage.getItem("bonkMapForgeProjectV2");if(saved){const d=JSON.parse(saved);if(d.physics&&d.metadata)map=d}}catch(e){}
  bind();setSettingsUI();render();runGenerate();
-}catch(e){setStatus("App startup error: "+e.message,"error")}
+}catch(e){status("App startup error: "+e.message,"error")}
 })();
 </script>
 </body>
