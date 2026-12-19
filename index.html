@@ -51,6 +51,7 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
     <option value="competitive">Competitive balanced arena</option>
     <option value="simple">Simple and clean</option>
     <option value="complex">Complex multi-route arena</option>
+    <option value="fun">Fun / experimental arena</option>
     <option value="spleef">Spleef / split-floor arena</option>
    </select>
   </div>
@@ -268,7 +269,8 @@ function drawJoint(j){
   [p1,p2].forEach(p=>{ctx.strokeStyle="#9eafc5";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p[0]-dy/len*7,p[1]-dx/len*7);ctx.lineTo(p[0]+dy/len*7,p[1]+dx/len*7);ctx.stroke()});
   ctx.fillStyle="#26334a";ctx.strokeStyle="#d9e7f8";ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(pa[0]-9,pa[1]-7,18,14,3);ctx.fill();ctx.stroke();
  }else if(j.type==="lsj"){
-  const start=[j.springStartX||0,j.springStartY||0],end=screenPoint(start);
+  const endBody=j.bodyB!=null&&j.bodyB>=0?map.physics.bodies[j.bodyB]:null;
+  const start=[j.springStartX||0,j.springStartY||0],end=endBody?bodyScreen(endBody):screenPoint(start);
   const midA=pa,midB=end,dx=midB[0]-midA[0],dy=midB[1]-midA[1],length=Math.max(1,Math.hypot(dx,dy));
   const nx=-dy/length,ny=dx/length,steps=14,amp=7;
   ctx.strokeStyle="#f2b7ff";ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(midA[0],midA[1]);
@@ -368,7 +370,8 @@ function makeJoint(type,aIndex,bIndex){
   return {type:"rv",properties:{lowerAngle:0,upperAngle:0,motorMaxTorque:0,motorSpeed:0,enableLimit:false,enableMotor:false,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:localAnchor(a,mid)};
  }
  if(type==="distance"){
-  return {type:"d",properties:{softness:0,dampingRatio:0,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:localAnchor(a,mid),anchorB:b?localAnchor(b,mid):mid};
+  const groundAnchor=b?null:[a.position[0]+85,a.position[1]];
+  return {type:"d",properties:{softness:0,dampingRatio:0,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:[0,0],anchorB:b?[0,0]:groundAnchor};
  }
  if(type==="slider"){
   return {type:"lpj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:-1,pathStartX:a.position[0],pathStartY:a.position[1],pathAngle:0,pathForce:strength,pathLower:-85,pathUpper:85,pathLength:85,pathMaxSpeed:120};
@@ -471,6 +474,13 @@ function generate(style,seed){
   pair(295,165,rb(r,65,90),13,highlight,rb(r,-4,4),"High perch");
   ball(245,338,42,"#65e4db",1.85,"Lower bounce pad");
   ball(485,338,42,"#65e4db",1.85,"Lower bounce pad");
+ }else if(mode==="fun"){
+  pair(220,360,rb(r,100,138),15,highlight,rb(r,-12,12),"Fun launch ramp");
+  pair(270,270,rb(r,78,108),14,platform,rb(r,12,22),"Angled route");
+  box(365,222,rb(r,125,170),15,highlight,0,"Center landing");
+  pair(255,160,rb(r,80,112),13,platform,rb(r,-10,10),"Upper return");
+  ball(245,325,40,"#65e4db",1.85,"Launch pad");
+  ball(485,325,40,"#65e4db",1.85,"Launch pad");
  }else if(mode==="complex"||mode==="competitive"||mode==="classic"){
   if(archetype===0){
    // Mirrored rising stairs lead into a central contest deck.
