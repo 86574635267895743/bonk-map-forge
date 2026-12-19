@@ -108,7 +108,7 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
   </div>
   <div class="two">
    <div class="field"><label>Joint type</label><select id="jointType"><option value="hinge">Rotating</option><option value="distance">Rod</option><option value="slider">Follows Path</option><option value="spring">Springy</option></select></div>
-   <div class="field"><label>Motor / spring force</label><input id="jointStrength" type="number" value="1000" min="0" step="100"></div>
+   <div class="field"><label>Motor / spring force</label><input id="jointStrength" type="number" value="1000000" min="0" step="10000"></div>
   </div>
   <button id="connect" class="primary">Connect bodies</button>
   <div id="jointList" style="margin-top:7px"></div>
@@ -374,7 +374,7 @@ function makeJoint(type,aIndex,bIndex){
   return {type:"d",properties:{softness:0,dampingRatio:0,collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,anchorA:[0,0],anchorB:b?[0,0]:groundAnchor};
  }
  if(type==="slider"){
-  return {type:"lpj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:-1,pathStartX:a.position[0],pathStartY:a.position[1],pathAngle:0,pathForce:strength,pathLower:-85,pathUpper:85,pathLength:85,pathMaxSpeed:120};
+  return {type:"lpj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:-1,pathStartX:a.position[0],pathStartY:a.position[1],pathAngle:0,pathForce:strength,pathLower:-100,pathUpper:100,pathLength:100,pathMaxSpeed:50};
  }
  return {type:"lsj",properties:{collideConnected:false,breakForce:0,drawLine:true},bodyA:aIndex,bodyB:bIndex,springStartX:mid[0],springStartY:mid[1],springForce:strength,springLength:b?Math.hypot(a.position[0]-b.position[0],a.position[1]-b.position[1]):85};
 }
@@ -384,6 +384,10 @@ function removeBody(i){
  old.forEach((f,j)=>{if(!removed.has(j)){fMap.set(j,next.length);next.push(f)}});
  map.physics.fixtures=next;
  map.physics.bodies.forEach(b=>b.fixtureIndices=b.fixtureIndices.filter(j=>fMap.has(j)).map(j=>fMap.get(j)));
+ // Compact unreferenced shapes too, so deleting/reapplying decoration never grows the file.
+ const shapeMap=new Map(),newShapes=[];
+ map.physics.fixtures.forEach(f=>{if(!shapeMap.has(f.shapeIndex)){shapeMap.set(f.shapeIndex,newShapes.length);newShapes.push(map.physics.shapes[f.shapeIndex])}f.shapeIndex=shapeMap.get(f.shapeIndex)});
+ map.physics.shapes=newShapes;
  map.physics.bodyRenderOrder=map.physics.bodyRenderOrder.filter(j=>j!==i).map(j=>j>i?j-1:j);
  map.physics.joints=map.physics.joints.filter(j=>j.bodyA!==i&&j.bodyB!==i);
  map.physics.joints.forEach(j=>{if(j.bodyA>i)j.bodyA--;if(j.bodyB>i)j.bodyB--});
@@ -406,8 +410,8 @@ function randomToolObject(x,y){
 }
 function addSpawnSet(){
  // Four red and four blue starts. Each also supports FFA.
- [82,124,166,208].forEach(x=>addSpawn(x,414,"red"));
- [522,564,606,648].forEach(x=>addSpawn(x,414,"blue"));
+ [82,124,166,208].forEach(x=>addSpawn(x,410,"red"));
+ [522,564,606,648].forEach(x=>addSpawn(x,410,"blue"));
 }
 function mirrorPlatform(x,y,w,h,color,angle,name,asym,r){
  addBody("box",x,y,w,h,color,{angle:angle,name:name});
