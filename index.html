@@ -97,7 +97,7 @@ textarea{resize:vertical;font:11px/1.45 ui-monospace,monospace;min-height:95px;o
    </div>
   </div>
   <div class="canvas-shell"><canvas id="canvas" width="730" height="500"></canvas></div>
-  <div class="stats"><span>Bodies: <b id="bodies">0</b></span><span>Fixtures: <b id="fixtures">0</b></span><span>Joints: <b id="joints">0</b></span><span>Spawns: <b id="spawns">0</b></span><span>Tool: <b id="toolName">Select</b></span></div>
+  <div class="stats"><span>Physics bodies: <b id="bodies">0</b></span><span>Decorations: <b id="decorations">0</b></span><span>Fixtures: <b id="fixtures">0</b></span><span>Joints: <b id="joints">0</b></span><span>Spawns: <b id="spawns">0</b></span><span>Tool: <b id="toolName">Select</b></span></div>
   <div id="status" class="status">Ready. Generate a layout or place objects on the map.</div>
  </div>
  <div class="panel">
@@ -242,7 +242,9 @@ function bodySize(b){
  return[s.width,s.height];
 }
 function refreshStats(){
- $("bodies").textContent=map.physics.bodies.length;$("fixtures").textContent=map.physics.fixtures.length;
+ $("bodies").textContent=map.physics.bodies.filter(b=>b.fixtureIndices.some(i=>map.physics.fixtures[i]&&!map.physics.fixtures[i].noPhysics)).length;
+ $("decorations").textContent=map.physics.bodies.filter(b=>b.fixtureIndices.length&&b.fixtureIndices.every(i=>map.physics.fixtures[i]&&map.physics.fixtures[i].noPhysics)).length;
+ $("fixtures").textContent=map.physics.fixtures.length;
  $("joints").textContent=map.physics.joints.length;$("spawns").textContent=map.spawns.length;
  $("toolName").textContent=tool[0].toUpperCase()+tool.slice(1);
  refreshJointUI();historyButtons();
@@ -523,10 +525,11 @@ function addMapDecorations(r,p,pattern){
  }else if(pattern==="grid"){
   for(let k=0;k<4;k++){deco(250+k*78,56,2,24,edge,0,"Grid ornament");deco(250+k*78,444,2,24,edge,0,"Grid ornament")}
  }
- // A few asymmetric glyphs keep maps from feeling stamped out by a template.
- for(let k=0;k<3;k++){
-  const x=rb(r,285,445),y=k===0?45:k===1?455:250,w=rb(r,18,34);
-  deco(x,y,w,2,k===1?glow:accent,rb(r,-32,32),"Arena glyph");
+ // Small asymmetric glyphs stay along the top and bottom margins, away from
+ // the open center where players need room to fight.
+ for(let k=0;k<4;k++){
+  const x=rb(r,230,500),y=k<2?42:458,w=rb(r,18,38);
+  deco(x,y,w,2,k%2?glow:accent,rb(r,-32,32),"Arena glyph");
  }
 }
 function generate(style,seed){
@@ -535,7 +538,7 @@ function generate(style,seed){
  const themeValue=$("theme").value,patternValue=$("pattern").value;
  generatedPalette=themeValue==="random"?makeRandomPalette(r):(palettes[themeValue]||palettes.midnight);
  const pal=activePalette(),platform=pal[3],highlight=pal[4],support=pal[2];
- const patterns=["grid","dots","stripes","chevron","none"];
+ const patterns=["grid","dots","stripes","chevron"];
  bgTheme=themeValue==="random"?"midnight":themeValue;
  bgPattern=patternValue==="random"?patterns[Math.floor(r()*patterns.length)]:patternValue;
  map=blankMap();map.metadata.name=($("mapName").value||"Competitive Arena").slice(0,25);
@@ -695,8 +698,8 @@ function bind(){
  $("generate").addEventListener("click",()=>runGenerate($("generationStyle").value==="random"));$("variation").addEventListener("click",()=>runGenerate(true));
  $("newSeed").addEventListener("click",()=>{$("seed").value=Math.floor(Math.random()*900000000)+10000000;$("seedValue").textContent=$("seed").value});
  $("seed").addEventListener("input",()=>$("seedValue").textContent=$("seed").value);
- $("theme").addEventListener("change",()=>{bgTheme=$("theme").value;if(bgTheme!=="random")generatedPalette=null;draw()});
- $("pattern").addEventListener("change",()=>{bgPattern=$("pattern").value==="random"?"grid":$("pattern").value;draw()});
+ $("theme").addEventListener("change",()=>{bgTheme=$("theme").value;generatedPalette=bgTheme==="random"?makeRandomPalette(rngFor(Math.floor(Math.random()*900000000)+1)):null;draw()});
+ $("pattern").addEventListener("change",()=>{bgPattern=$("pattern").value==="random"?"dots":$("pattern").value;draw()});
  $("gridSize").addEventListener("change",()=>draw());
  $("applyBackground").addEventListener("click",()=>{
   bgTheme=$("theme").value;bgPattern=$("pattern").value;draw();
